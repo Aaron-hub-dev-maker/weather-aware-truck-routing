@@ -177,8 +177,8 @@ export function RecommendationBanner() {
       </div>
       {r && risk && (
         <div className="bento" aria-label="Recommended route summary">
-          <div>
-            <span>Arrive ({tzName()})</span>
+          <div title={`Times shown in ${tzName()}`}>
+            <span>Arrive</span>
             <b>{shortClock(r.arrival)}</b>
           </div>
           <div>

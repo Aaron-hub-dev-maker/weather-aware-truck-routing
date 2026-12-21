@@ -8,9 +8,12 @@ weather heatmap along the corridor (0–48 h) shows *why*.
 
 | | |
 |---|---|
-| **Live app** | https://weather-aware-truck-routing.vercel.app |
+| **Live app** | https://weather-aware-truck-routing-orpin.vercel.app |
 | **API** | https://weather-truck-routing-api-4z5a.onrender.com/api/health |
 | **Stack** | Django 5 + DRF · React 19 + TypeScript · MapLibre GL · TomTom Truck Routing · Open-Meteo |
+| **QA** | 118 backend + 32 frontend tests, 17 Playwright E2E scenarios, 3 test rounds, 2 audits — see [docs/QA-REPORT.md](docs/QA-REPORT.md) |
+
+![Seattle → Boise: three truck corridors coloured by forecast risk at each checkpoint's ETA, the selected truck's position at T+5 h over the weather field, and the risk-over-time ribbon on the scrubber](docs/screenshot.png)
 
 ---
 
@@ -29,8 +32,11 @@ weather heatmap along the corridor (0–48 h) shows *why*.
 - **All three intervals at once.** Weather is fetched for the union of the 10 / 25 / 50-mile
   checkpoints, so switching interval in the UI is instant and needs no new request.
 - **Departure-window advisor.** The same forecasts are re-scored for departures 0–24 h later; if
-  waiting avoids Severe / High weather, the app says *"Leave 6 h later to avoid 42 mi of Severe on
-  Route B"* and offers a one-click re-plan.
+  waiting avoids risky weather, the app says e.g. *"Leaving 1 h later avoids 25 mi of Moderate (on
+  Route A)"* — often the faster route once a pass clears — and any hour on the chart re-plans in one
+  click.
+- **Risk-over-time ribbon.** The scrubber shows the selected route's risk on the *time* axis (HOS
+  stops hatched, arrival marked), so scrubbing shows exactly which weather the truck is driving in.
 - **Streaming results.** The API streams NDJSON events — routes appear in ~1 s, checkpoints colour in
   next, then the advisor and heatmap — instead of one long spinner.
 - **A heatmap that's both correct and smooth.** The corridor is sampled on a lattice that is regular in
@@ -85,7 +91,12 @@ React + MapLibre                                 Django + DRF
 ```
 
 - `domain/` is pure Python (no I/O, no Django) and is where the graded logic lives.
-- `providers/` wraps every upstream API with timeouts, retries/back-off, typed errors and caching.
+- `providers/` wraps every upstream API with timeouts, retries/back-off (honouring `Retry-After`),
+  typed errors and caching. Missing forecast values are treated as *unknown*, never as "Low".
+- **Weather failover.** Open-Meteo's free quota is per IP and free hosts share IPs, so the API falls
+  back to a narrow relay running as a Vercel Function ([`frontend/api/forecast.ts`](frontend/api/forecast.ts):
+  whitelisted parameters, ≤ 100 locations, 15-min CDN cache). A source that reports its daily limit is
+  skipped for an hour.
 - Upstream failures become typed NDJSON `error` events; routes already streamed stay on screen.
 
 ## Run locally
@@ -114,7 +125,9 @@ cd frontend && npm test                 # Vitest: libs, store, components
 cd frontend && npx playwright test      # E2E on the production build, desktop + mobile
 ```
 
-CI (GitHub Actions) runs lint, type-check, unit and build on every push.
+CI (GitHub Actions) runs lint, format check, type-check, unit tests and the production build on every
+push. The full QA log — three test rounds, two audits, what each found and how it was fixed — is in
+[docs/QA-REPORT.md](docs/QA-REPORT.md).
 
 ## Assumptions & limits
 
