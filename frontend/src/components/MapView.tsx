@@ -11,11 +11,11 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { checkpointsFor, selectedCheckpoints, useStore } from "../store";
 import { bounds, positionAt, riskSegments } from "../lib/geometry";
 import { paintHeatmap } from "../lib/heatmap";
+import { BASEMAP_URL, pruneStyle } from "../lib/basemap";
 import { LEVEL_COLOR, LEVEL_LABEL } from "../lib/palette";
 import { clock, weatherText } from "../lib/format";
 import type { CheckpointDTO, Heatmap, RouteDTO } from "../lib/types";
 
-const STYLE = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 const levelColorExpr: maplibregl.ExpressionSpecification = [
@@ -104,7 +104,8 @@ export function MapView() {
     if (!container.current) return;
     const map = new maplibregl.Map({
       container: container.current,
-      style: STYLE,
+      style: BASEMAP_URL,
+      transformStyle: (_prev, next) => pruneStyle(next),
       // continental US, nudged east so it isn't hidden behind the panel
       center: window.innerWidth > 900 ? [-92.5, 38.8] : [-98.5, 39.3],
       zoom: window.innerWidth > 900 ? 3.6 : 2.6,

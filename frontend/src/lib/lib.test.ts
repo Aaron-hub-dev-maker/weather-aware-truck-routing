@@ -123,3 +123,12 @@ describe("format", () => {
     expect(weatherText(95)).toBe("Thunderstorm");
   });
 });
+
+describe("basemap pruning", () => {
+  it("drops clutter layers and keeps highways, water and labels", async () => {
+    const { pruneStyle } = await import("./basemap");
+    const ids = ["background", "water", "building", "poi_park", "road_minor_fill", "road_service_case", "road_mot_fill_noramp", "rail", "housenumber", "place_city_r6", "roadname_major", "roadname_minor", "boundary_state"];
+    const out = pruneStyle({ version: 8, sources: {}, layers: ids.map((id) => ({ id, type: "background" })) } as never);
+    expect(out.layers.map((l) => l.id)).toEqual(["background", "water", "road_mot_fill_noramp", "place_city_r6", "roadname_major", "boundary_state"]);
+  });
+});
