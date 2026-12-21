@@ -1,35 +1,36 @@
 {
-    "name":  "weather-aware-truck-routing-web",
-    "private":  true,
-    "version":  "0.0.0",
-    "type":  "module",
-    "scripts":  {
-                    "dev":  "vite",
-                    "build":  "tsc --noEmit \u0026\u0026 vite build",
-                    "preview":  "vite preview",
-                    "test":  "vitest run",
-                    "test:e2e":  "playwright test",
-                    "typecheck":  "tsc --noEmit"
-                },
-    "devDependencies":  {
-                            "@playwright/test":  "^1.66.1",
-                            "@tailwindcss/vite":  "^4.3.5",
-                            "@testing-library/jest-dom":  "^8.0.0",
-                            "@testing-library/react":  "^16.3.3",
-                            "@testing-library/user-event":  "^14.6.15",
-                            "@types/react":  "^19.3.4",
-                            "@types/react-dom":  "^19.3.0",
-                            "@vitejs/plugin-react":  "^6.3.1",
-                            "jsdom":  "^29.1.1",
-                            "tailwindcss":  "^4.3.5",
-                            "typescript":  "~7.1.2",
-                            "vite":  "^8.4.5",
-                            "vitest":  "^5.1.2"
-                        },
-    "dependencies":  {
-                         "maplibre-gl":  "^6.23.0",
-                         "react":  "^19.3.1",
-                         "react-dom":  "^19.3.1",
-                         "zustand":  "^5.1.0"
-                     }
+    "name": "weather-aware-truck-routing-web",
+    "private": true,
+    "version": "0.0.0",
+    "type": "module",
+    "scripts": {
+        "dev": "vite",
+        "build": "tsc --noEmit && vite build",
+        "preview": "vite preview",
+        "test": "vitest run",
+        "test:e2e": "playwright test",
+        "typecheck": "tsc --noEmit"
+    },
+    "devDependencies": {
+        "@playwright/test": "^1.66.1",
+        "@tailwindcss/vite": "^4.3.5",
+        "@testing-library/jest-dom": "^8.0.0",
+        "@testing-library/react": "^16.3.3",
+        "@testing-library/user-event": "^14.6.15",
+        "@types/react": "^19.3.4",
+        "@types/react-dom": "^19.3.0",
+        "@vitejs/plugin-react": "^6.3.1",
+        "jsdom": "^29.1.1",
+        "tailwindcss": "^4.3.5",
+        "typescript": "~7.1.2",
+        "vite": "^8.4.5",
+        "vitest": "^5.1.2"
+    },
+    "dependencies": {
+        "@fontsource-variable/inter": "^5.3.2",
+        "maplibre-gl": "^6.23.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+        "zustand": "^5.1.0"
+    }
 }

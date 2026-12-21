@@ -40,7 +40,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
-    "django.middleware.gzip.GZipMiddleware",
+    "config.middleware.StreamingSafeGZipMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
 
@@ -58,14 +58,14 @@ if CACHE_BACKEND == "file":
         "default": {
             "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
             "LOCATION": BASE_DIR / ".cache",
-            "OPTIONS": {"MAX_ENTRIES": 50_000},
+            "OPTIONS": {"MAX_ENTRIES": 8_000},
         }
     }
 else:
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-            "OPTIONS": {"MAX_ENTRIES": 50_000},
+            "OPTIONS": {"MAX_ENTRIES": 8_000},
         }
     }
 

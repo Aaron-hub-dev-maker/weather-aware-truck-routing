@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 # One pooled client for the process: keeps TLS connections to upstream APIs warm.
 _http = httpx.Client(
-    limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+    limits=httpx.Limits(max_connections=48, max_keepalive_connections=16),
     timeout=httpx.Timeout(30.0, connect=10.0),
     follow_redirects=True,
 )

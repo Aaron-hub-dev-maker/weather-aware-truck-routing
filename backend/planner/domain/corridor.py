@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from .geo import LatLon, distance_to_polyline_m, from_mercator, simplify_indices, to_mercator
 
-MAX_NODES = 260
+MAX_NODES = 220
 MIN_BUFFER_M = 30_000
 MAX_BUFFER_M = 90_000
 

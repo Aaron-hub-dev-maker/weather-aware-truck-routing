@@ -127,6 +127,7 @@ export type PlanEvent =
   | { type: "analysis"; checkpoints: Record<string, CheckpointDTO[]>; intervals: Record<string, IntervalAnalysis> }
   | ({ type: "advisor" } & Advisor)
   | ({ type: "heatmap" } & Heatmap)
+  | { type: "heatmap"; unavailable: true; message: string }
   | { type: "done"; timings_ms: Record<string, number>; weather_window: { start: string; hours: number } }
   | { type: "error"; code: string; message: string };
 

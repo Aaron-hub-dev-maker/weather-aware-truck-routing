@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useStore } from "../store";
 import { RAMPS, rampCss } from "../lib/palette";
 import { clock } from "../lib/format";
+import { RiskRibbon } from "./RiskRibbon";
 import type { HeatLayer } from "../lib/types";
 
 const LAYERS: { id: HeatLayer; label: string }[] = [
@@ -16,6 +17,7 @@ const HOURS_PER_SECOND = 4; // playback speed
  * fractional hours, so the heatmap blends smoothly between forecast hours. */
 export function TimeScrubber() {
   const heatmap = useStore((s) => s.plan.heatmap);
+  const heatmapNote = useStore((s) => s.plan.heatmapNote);
   const hour = useStore((s) => s.hour);
   const setHour = useStore((s) => s.setHour);
   const playing = useStore((s) => s.playing);
@@ -71,11 +73,12 @@ export function TimeScrubber() {
             <span className="font-semibold tabular-nums text-slate-100">
               T+{hour.toFixed(hour % 1 === 0 ? 0 : 1)} h{at && <span className="ml-2 font-normal text-slate-400">{clock(at)}</span>}
             </span>
-            <span className="hint text-slate-500">{heatmap ? "trucks show each route's position" : "heatmap loading…"}</span>
+            <span className="hint text-slate-500">{heatmap ? "ribbon = selected route's risk over time" : heatmapNote ?? "heatmap loading…"}</span>
           </div>
+          <RiskRibbon maxHour={max} />
           <input
             type="range"
-            className="range"
+            className="range range-time"
             min={0}
             max={max}
             step={0.25}

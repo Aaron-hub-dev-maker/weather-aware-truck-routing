@@ -71,6 +71,8 @@ export function RouteCards() {
   const interval = useStore((s) => s.interval);
   const selectedId = useStore((s) => s.selectedId);
   const select = useStore((s) => s.select);
+  const hoverRouteId = useStore((s) => s.hoverRouteId);
+  const setHoverRoute = useStore((s) => s.setHoverRoute);
   const analysis = plan.intervals?.[String(interval)];
   const rec = analysis?.recommendation;
   const fastest = useMemo(() => Math.min(...plan.routes.map((r) => r.travel_s)), [plan.routes]);
@@ -89,8 +91,11 @@ export function RouteCards() {
           <button
             key={id}
             role="listitem"
-            className={`route-card ${selectedId === id ? "is-selected" : ""} ${isRec ? "is-rec" : ""}`}
+            className={`route-card ${selectedId === id ? "is-selected" : ""} ${isRec ? "is-rec" : ""} ${hoverRouteId === id ? "is-hover" : ""}`}
+            style={{ animationDelay: `${rank * 45}ms` }}
             onClick={() => select(id)}
+            onMouseEnter={() => setHoverRoute(id)}
+            onMouseLeave={() => setHoverRoute(null)}
             aria-pressed={selectedId === id}
           >
             <div className="flex items-start justify-between gap-2">
@@ -139,34 +144,83 @@ export function RecommendationBanner() {
   const rec = plan.intervals?.[String(interval)]?.recommendation;
   if (!rec) return null;
   const tone = rec.blocked ? "danger" : rec.all_clear ? "ok" : "warn";
+  const r = plan.routes.find((x) => x.id === rec.recommended_id);
+  const risk = plan.intervals?.[String(interval)]?.routes[rec.recommended_id];
+  const severePlus = risk ? risk.miles_by_level.severe + risk.miles_by_level.no_travel : 0;
   return (
-    <div className={`banner banner-${tone}`} role="status" aria-live="polite">
-      <div className="text-[11px] font-semibold uppercase tracking-wider opacity-80">Recommendation · sampled every {interval} mi</div>
-      <div className="mt-0.5 text-sm font-medium">{rec.headline}</div>
+    <div className={`hero hero-${tone}`} role="status" aria-live="polite">
+      <div className="eyebrow">Recommended · sampled every {interval} mi</div>
+      <div className="mt-1 flex items-start gap-2.5">
+        <span className="route-letter route-letter-lg">{rec.recommended_id}</span>
+        <div className="min-w-0 text-[13px] font-medium leading-snug text-slate-50">{rec.headline}</div>
+      </div>
+      {r && risk && (
+        <div className="bento" aria-label="Recommended route summary">
+          <div>
+            <span>Arrive</span>
+            <b>{shortClock(r.arrival)}</b>
+          </div>
+          <div>
+            <span>Distance</span>
+            <b>{miles(r.distance_mi)}</b>
+          </div>
+          <div>
+            <span>Trip time</span>
+            <b>{duration(r.travel_s)}</b>
+          </div>
+          <div>
+            <span>Worst</span>
+            <b style={{ color: LEVEL_COLOR[risk.max_level] }}>{LEVEL_LABEL[risk.max_level]}</b>
+          </div>
+          <div className="col-span-2">
+            <span>Severe or worse</span>
+            <b className="tabular-nums">{Math.round(severePlus)} mi</b>
+          </div>
+          <div className="col-span-2">
+            <span>High</span>
+            <b className="tabular-nums">{Math.round(risk.miles_by_level.high)} mi</b>
+          </div>
+        </div>
+      )}
     </div>
   );
+}
+
+function toLocalValue(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 export function DepartureAdvisor() {
   const advisor = useStore((s) => s.plan.advisor);
   const setDeparture = useStore((s) => s.setDeparture);
   const run = useStore((s) => s.run);
+  const busy = useStore((s) => s.status === "loading");
   if (!advisor || advisor.options.length < 2) return null;
   const score = (o: (typeof advisor.options)[number]) => o.no_travel_mi * 4 + o.severe_mi * 3 + o.high_mi * 2 + o.avg_risk * 10;
   const maxScore = Math.max(1, ...advisor.options.map(score));
   const sug = advisor.suggestion;
+  const replan = (iso: string) => {
+    setDeparture(toLocalValue(iso));
+    void run();
+  };
   return (
     <section aria-labelledby="advisor-h" className="panel-section">
       <h3 id="advisor-h" className="section-title">
-        Departure window <span className="font-normal text-slate-500">· next 24 h</span>
+        Departure window <span className="font-normal text-slate-500">· best route if you leave later</span>
       </h3>
-      <div className="advisor-bars" role="img" aria-label="Risk of the best route by departure hour">
+      <div className="advisor-bars" role="group" aria-label="Risk of the best route by departure hour; select a bar to re-plan">
         {advisor.options.map((o) => (
-          <span
+          <button
             key={o.shift_h}
-            title={`Leave ${clock(o.departure)}: Route ${o.route_id}, ${Math.round(o.severe_mi + o.no_travel_mi)} mi Severe+, ${Math.round(o.high_mi)} mi High`}
-            className={sug?.shift_h === o.shift_h ? "is-best" : ""}
-            style={{ height: `${8 + (score(o) / maxScore) * 92}%`, background: LEVEL_COLOR[o.max_level] }}
+            type="button"
+            disabled={busy || o.shift_h === 0}
+            onClick={() => replan(o.departure)}
+            aria-label={`Leave ${clock(o.departure)}: Route ${o.route_id}, ${Math.round(o.severe_mi + o.no_travel_mi)} miles Severe or worse, ${Math.round(o.high_mi)} miles High`}
+            title={`Leave ${clock(o.departure)} → Route ${o.route_id} · ${Math.round(o.severe_mi + o.no_travel_mi)} mi Severe+ · ${Math.round(o.high_mi)} mi High`}
+            className={`${sug?.shift_h === o.shift_h ? "is-best" : ""} ${o.shift_h === 0 ? "is-now" : ""}`}
+            style={{ height: `${10 + (score(o) / maxScore) * 90}%`, ["--c" as string]: sug?.shift_h === o.shift_h ? "#2dd4bf" : LEVEL_COLOR[o.max_level], animationDelay: `${o.shift_h * 12}ms` }}
           />
         ))}
       </div>
@@ -176,22 +230,14 @@ export function DepartureAdvisor() {
         <span>+24 h</span>
       </div>
       {sug ? (
-        <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-teal-400/10 px-3 py-2 text-xs text-teal-100">
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-teal-400/25 bg-teal-400/10 px-3 py-2 text-xs text-teal-100">
           <span>{sug.message}</span>
-          <button
-            className="btn-ghost !h-7 shrink-0 text-xs"
-            onClick={() => {
-              const d = new Date(sug.departure);
-              const pad = (n: number) => n.toString().padStart(2, "0");
-              setDeparture(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`);
-              void run();
-            }}
-          >
+          <button className="btn-ghost !h-7 shrink-0 text-xs" disabled={busy} onClick={() => replan(sug.departure)}>
             Leave {shortClock(sug.departure)}
           </button>
         </div>
       ) : (
-        <p className="mt-2 text-xs text-slate-400">Departing now is as safe as any time in the next 24 h.</p>
+        <p className="mt-2 text-xs text-slate-400">Leaving now is as safe as any time in the next 24 h.</p>
       )}
     </section>
   );
@@ -248,6 +294,15 @@ export function CheckpointList() {
               className={`cp-row ${s.hoverCp === i ? "is-hover" : ""}`}
               onMouseEnter={() => s.setHoverCp(i)}
               onFocus={() => s.setHoverCp(i)}
+              onClick={() => {
+                s.focusOn(cp.lon, cp.lat);
+                const h = (Date.parse(cp.eta) - Date.parse(route.departure)) / 3_600_000;
+                s.setPlaying(false);
+                s.setHour(Math.max(0, Math.min(48, Math.round(h * 4) / 4)));
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.currentTarget as HTMLElement).click();
+              }}
               title={c ? weatherText(c.weather_code) : "No forecast for this ETA"}
             >
               <span role="cell" className="tabular-nums text-slate-400">{Math.round(cp.mile)}</span>

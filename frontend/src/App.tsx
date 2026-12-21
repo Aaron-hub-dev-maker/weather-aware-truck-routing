@@ -86,7 +86,7 @@ function ShareButton() {
   if (!ready) return null;
   return (
     <button
-      className="btn-ghost !h-7 text-xs"
+      className="btn-ghost !h-7 shrink-0 whitespace-nowrap text-xs"
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(window.location.href);
@@ -112,6 +112,34 @@ function RiskKey() {
         </span>
       ))}
     </div>
+  );
+}
+
+function EmptyHero() {
+  const steps = [
+    { k: "01", t: "Truck routes", d: "Three options from TomTom's truck profile, weighted by your load." },
+    { k: "02", t: "Forecast at your ETA", d: "Weather read for the hour you reach every checkpoint — HOS stops included." },
+    { k: "03", t: "Risk-ranked", d: "Fewest Severe → fewest High → lowest average risk → fastest." },
+  ];
+  return (
+    <section className="empty-hero" aria-labelledby="hero-h">
+      <h2 id="hero-h">
+        Plan around the weather,
+        <br />
+        <span>not through it.</span>
+      </h2>
+      <ol>
+        {steps.map((s) => (
+          <li key={s.k}>
+            <b>{s.k}</b>
+            <div>
+              <strong>{s.t}</strong>
+              <p>{s.d}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -185,17 +213,7 @@ export default function App() {
           </>
         )}
 
-        {routes.length === 0 && status !== "loading" && (
-          <section className="panel-section text-xs leading-relaxed text-slate-400">
-            <h3 className="section-title">How it works</h3>
-            <ol className="list-decimal space-y-1 pl-4">
-              <li>Three truck routes are planned for your load (TomTom truck mode).</li>
-              <li>Each route is sampled every 10, 25 or 50 miles; the forecast is read for the hour the truck actually gets there — including Hours-of-Service stops.</li>
-              <li>Wind, rain and snow are graded with the risk table; heavy loads escalate wind risk.</li>
-              <li>Routes are ranked: fewest Severe miles → fewest High miles → lowest average risk → fastest.</li>
-            </ol>
-          </section>
-        )}
+        {routes.length === 0 && status !== "loading" && <EmptyHero />}
         <footer className="mt-auto pt-2 text-[10px] text-slate-600">
           Routing © TomTom / OSRM · Weather © Open-Meteo · Map © CARTO, OpenStreetMap
         </footer>

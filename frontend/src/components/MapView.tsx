@@ -34,6 +34,13 @@ const levelColorExpr: maplibregl.ExpressionSpecification = [
   "#94a3b8",
 ];
 
+/** Map padding that keeps routes clear of the floating panel and scrubber. */
+function fitPadding(): maplibregl.PaddingOptions {
+  return window.innerWidth > 900
+    ? { top: 64, bottom: 190, left: 490, right: 72 }
+    : { top: 36, bottom: 170, left: 28, right: 28 };
+}
+
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
@@ -52,6 +59,7 @@ export function checkpointHtml(cp: CheckpointDTO, routeId: string): string {
   ]
     .map(([k, v]) => `<div class="pop-row"><span>${k}</span><span>${v}</span></div>`)
     .join("");
+  const note = `<div class="pop-note">Risk uses sustained wind; gusts shown for context.</div>`;
   const why =
     lvl && lvl !== "low"
       ? `<div class="pop-why">${cp.drivers
@@ -59,7 +67,7 @@ export function checkpointHtml(cp: CheckpointDTO, routeId: string): string {
           .map((d) => esc(d.detail))
           .join("<br/>")}</div>`
       : "";
-  return head + eta + rows + why;
+  return head + eta + rows + why + note;
 }
 
 export function MapView() {
@@ -85,6 +93,8 @@ export function MapView() {
   const layer = useStore((s) => s.layer);
   const showHeatmap = useStore((s) => s.showHeatmap);
   const hoverCp = useStore((s) => s.hoverCp);
+  const hoverRouteId = useStore((s) => s.hoverRouteId);
+  const focus = useStore((s) => s.focus);
   const playing = useStore((s) => s.playing);
   const origin = useStore((s) => s.origin);
   const destination = useStore((s) => s.destination);
@@ -95,8 +105,9 @@ export function MapView() {
     const map = new maplibregl.Map({
       container: container.current,
       style: STYLE,
-      center: [-98.5, 39.3],
-      zoom: 3.4,
+      // continental US, nudged east so it isn't hidden behind the panel
+      center: window.innerWidth > 900 ? [-92.5, 38.8] : [-98.5, 39.3],
+      zoom: window.innerWidth > 900 ? 3.6 : 2.6,
       attributionControl: { compact: true },
       dragRotate: false,
       pitchWithRotate: false,
@@ -114,29 +125,51 @@ export function MapView() {
       const firstSymbol = map.getStyle().layers?.find((l: LayerSpecification) => l.type === "symbol")?.id;
       map.addSource("routes", { type: "geojson", data: EMPTY, lineMetrics: false });
       map.addSource("checkpoints", { type: "geojson", data: EMPTY, promoteId: "idx" });
-      map.addLayer(
-        {
-          id: "route-casing",
-          type: "line",
-          source: "routes",
-          layout: { "line-cap": "round", "line-join": "round", "line-sort-key": ["get", "selected"] },
-          paint: {
-            "line-color": "#020617",
-            "line-width": ["interpolate", ["linear"], ["zoom"], 4, ["case", ["==", ["get", "selected"], 1], 7, 4], 10, ["case", ["==", ["get", "selected"], 1], 13, 8]],
-            "line-opacity": ["case", ["==", ["get", "selected"], 1], 0.9, 0.55],
-          },
+      const SEL: maplibregl.FilterSpecification = ["==", ["get", "selected"], 1];
+      const ALT: maplibregl.FilterSpecification = ["==", ["get", "selected"], 0];
+      // Alternates: thin dashed risk-coloured lines, brighter while their card is hovered.
+      map.addLayer({
+        id: "route-alt",
+        type: "line",
+        source: "routes",
+        filter: ALT,
+        layout: { "line-cap": "butt", "line-join": "round" },
+        paint: {
+          "line-color": levelColorExpr,
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, ["case", ["==", ["get", "hover"], 1], 3.5, 2.2], 10, ["case", ["==", ["get", "hover"], 1], 6, 4]],
+          "line-opacity": ["case", ["==", ["get", "hover"], 1], 0.95, 0.55],
+          "line-dasharray": [2, 1.4],
         },
-      );
+      });
+      // Selected route: soft glow + dark casing + crisp core.
+      map.addLayer({
+        id: "route-glow",
+        type: "line",
+        source: "routes",
+        filter: SEL,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": levelColorExpr,
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 12, 10, 22],
+          "line-blur": ["interpolate", ["linear"], ["zoom"], 4, 6, 10, 12],
+          "line-opacity": 0.35,
+        },
+      });
+      map.addLayer({
+        id: "route-casing",
+        type: "line",
+        source: "routes",
+        filter: SEL,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#020617", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 7, 10, 13], "line-opacity": 0.9 },
+      });
       map.addLayer({
         id: "route-line",
         type: "line",
         source: "routes",
-        layout: { "line-cap": "round", "line-join": "round", "line-sort-key": ["get", "selected"] },
-        paint: {
-          "line-color": levelColorExpr,
-          "line-width": ["interpolate", ["linear"], ["zoom"], 4, ["case", ["==", ["get", "selected"], 1], 4, 2], 10, ["case", ["==", ["get", "selected"], 1], 8, 4]],
-          "line-opacity": ["case", ["==", ["get", "selected"], 1], 1, 0.4],
-        },
+        filter: SEL,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": levelColorExpr, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 4, 10, 8] },
       });
       map.addLayer({
         id: "route-hit",
@@ -167,7 +200,14 @@ export function MapView() {
       (map as MLMap & { __beforeHeat?: string }).__beforeHeat = firstSymbol;
 
       map.on("mouseenter", "route-hit", () => (map.getCanvas().style.cursor = "pointer"));
-      map.on("mouseleave", "route-hit", () => (map.getCanvas().style.cursor = ""));
+      map.on("mouseleave", "route-hit", () => {
+        map.getCanvas().style.cursor = "";
+        useStore.getState().setHoverRoute(null);
+      });
+      map.on("mousemove", "route-hit", (e: MapLayerMouseEvent) => {
+        const id = e.features?.[0]?.properties?.route as string | undefined;
+        if (id && useStore.getState().hoverRouteId !== id) useStore.getState().setHoverRoute(id);
+      });
       map.on("click", "route-hit", (e: MapLayerMouseEvent) => {
         const id = e.features?.[0]?.properties?.route as string | undefined;
         if (id) useStore.getState().select(id);
@@ -212,7 +252,7 @@ export function MapView() {
           [Math.min(origin.lon, destination.lon), Math.min(origin.lat, destination.lat)],
           [Math.max(origin.lon, destination.lon), Math.max(origin.lat, destination.lat)],
         ],
-        { padding: 80, duration: 600, maxZoom: 9 },
+        { padding: fitPadding(), duration: 600, maxZoom: 9 },
       );
     }
   }, [origin, destination, ready, routes.length]);
@@ -222,7 +262,7 @@ export function MapView() {
     const map = mapRef.current;
     if (!map || !ready || !routes.length) return;
     const b = bounds(routes);
-    map.fitBounds(b, { padding: { top: 70, bottom: 150, left: 60, right: 60 }, duration: 900, maxZoom: 10 });
+    map.fitBounds(b, { padding: fitPadding(), duration: 900, maxZoom: 10 });
   }, [routes, ready]);
 
   // ---- route lines, coloured by checkpoint risk ------------------------
@@ -236,7 +276,7 @@ export function MapView() {
       for (const seg of riskSegments(r, cps)) {
         features.push({
           type: "Feature",
-          properties: { route: r.id, level: seg.level ?? "none", selected: r.id === selectedId ? 1 : 0 },
+          properties: { route: r.id, level: seg.level ?? "none", selected: r.id === selectedId ? 1 : 0, hover: r.id === hoverRouteId ? 1 : 0 },
           geometry: { type: "LineString", coordinates: seg.coords },
         });
       }
@@ -254,6 +294,12 @@ export function MapView() {
       })),
     });
 
+  }, [routes, intervals, selectedId, interval, hoverRouteId, ready]);
+
+  // ---- route chips + HOS stop markers (only when routes/selection change) --
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
     // Route letter chips at ~40% of each route
     chips.current.forEach((m) => m.remove());
     chips.current = [];
@@ -278,7 +324,14 @@ export function MapView() {
       el.title = `${st.kind === "rest" ? "10-hour rest" : "30-minute break"} · mile ${Math.round(st.mile)} · ${clock(st.start)} → ${clock(st.end)}`;
       stopMarkers.current.push(new maplibregl.Marker({ element: el }).setLngLat([st.lon, st.lat]).addTo(map));
     }
-  }, [routes, intervals, selectedId, interval, ready]);
+  }, [routes, selectedId, ready]);
+
+  // ---- fly to a checkpoint picked in the table --------------------------
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !focus) return;
+    map.flyTo({ center: [focus.lon, focus.lat], zoom: Math.max(map.getZoom(), 7.5), duration: 900, essential: true });
+  }, [focus, ready]);
 
   // ---- heatmap source (rebuilt per plan) --------------------------------
   useEffect(() => {
@@ -315,7 +368,8 @@ export function MapView() {
         source: "heat",
         paint: { "raster-resampling": "linear", "raster-opacity": 0, "raster-fade-duration": 0, "raster-opacity-transition": { duration: 600 } },
       },
-      before && map.getLayer(before) ? before : "route-casing",
+      // under the basemap labels, so place names stay readable over the colour
+      before && map.getLayer(before) ? before : "route-alt",
     );
     requestAnimationFrame(() => map.getLayer("heat") && map.setPaintProperty("heat", "raster-opacity", 0.9));
   }, [heatmap, ready]);
@@ -342,6 +396,8 @@ export function MapView() {
     }
     const secs = hour * 3600;
     const seen = new Set<string>();
+    const st = useStore.getState();
+    const selCps = selectedCheckpoints({ plan: st.plan, selectedId, interval: st.interval });
     for (const r of routes) {
       seen.add(r.id);
       const p = positionAt(r, secs);
@@ -349,15 +405,33 @@ export function MapView() {
       if (!m) {
         const el = document.createElement("div");
         el.className = "truck-marker";
-        el.innerHTML = `<span>${r.id}</span>`;
+        el.innerHTML = `<span class="t-id">${r.id}</span><span class="t-callout"></span>`;
         m = new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map);
         trucks.current.set(r.id, m);
       }
       m.setLngLat([p.lon, p.lat]);
       const el = m.getElement();
-      el.classList.toggle("is-selected", r.id === selectedId);
+      const isSel = r.id === selectedId;
+      el.classList.toggle("is-selected", isSel);
       el.classList.toggle("is-hidden", hour === 0);
       el.title = `Route ${r.id} at T+${hour.toFixed(1)}h · mile ${Math.round(p.mile)}${p.arrived ? " (arrived)" : ""}`;
+      if (isSel) {
+        // Weather the selected truck is driving through right now: the
+        // checkpoint whose stretch of road contains its position.
+        let cp: CheckpointDTO | undefined;
+        for (let k = 0; k < selCps.length; k++) {
+          const end = k === selCps.length - 1 ? Infinity : (selCps[k].mile + selCps[k + 1].mile) / 2;
+          if (p.mile <= end) {
+            cp = selCps[k];
+            break;
+          }
+        }
+        const parked = !p.arrived && r.stops.some((s) => secs >= (Date.parse(s.start) - Date.parse(r.departure)) / 1000 && secs < (Date.parse(s.end) - Date.parse(r.departure)) / 1000);
+        const status = p.arrived ? "Arrived" : parked ? "HOS stop" : cp?.level ? LEVEL_LABEL[cp.level] : "En route";
+        const wind = cp?.conditions && !p.arrived ? ` · ${cp.conditions.wind_mph.toFixed(0)} mph` : "";
+        el.style.setProperty("--c", cp?.level && !p.arrived ? LEVEL_COLOR[cp.level] : "#2dd4bf");
+        el.querySelector(".t-callout")!.textContent = `mi ${Math.round(p.mile)} · ${status}${wind}`;
+      }
     }
     for (const [id, m] of trucks.current) {
       if (!seen.has(id)) {
@@ -365,7 +439,7 @@ export function MapView() {
         trucks.current.delete(id);
       }
     }
-  }, [hour, layer, showHeatmap, routes, selectedId, playing, heatmap, ready]);
+  }, [hour, layer, showHeatmap, routes, selectedId, interval, playing, heatmap, ready]);
 
   // ---- hover: feature state + popup -------------------------------------
   const prevHover = useRef<number | null>(null);

@@ -45,6 +45,7 @@ TRACTOR_TRAILER_TARE_LB = 35_000  # empty tractor + 53' trailer, typical
 ROUTE_CACHE_TTL_S = 60 * 60
 MAX_ROUTES = 3
 SIMILARITY_LIMIT = 0.8
+MIN_VIA_OFFSET_M = 4_000
 MAX_DURATION_RATIO = 1.6
 
 
@@ -78,7 +79,12 @@ def _cells(route: Route, step_m: float = 1000.0, cell_deg: float = 0.02) -> set[
 
 
 def similarity(a: Route, b: Route) -> float:
-    ca, cb = _cells(a), _cells(b)
+    """Share of the shorter route's road that the other route also uses.
+    Grid cells scale with trip length so short city trips aren't all "same"."""
+    length = min(a.distance_m, b.distance_m)
+    cell = 0.02 if length > 150_000 else 0.006
+    step = 1000.0 if length > 150_000 else 250.0
+    ca, cb = _cells(a, step, cell), _cells(b, step, cell)
     if not ca or not cb:
         return 1.0
     return len(ca & cb) / min(len(ca), len(cb))
@@ -94,7 +100,8 @@ def via_candidates(base: Route, origin: Place, dest: Place) -> list[LatLon]:
         b = base.point_at(min(base.distance_m, d + 0.05 * base.distance_m))
         heading = bearing_deg(a, b)
         for f in offsets:
-            out.append(destination_point(p, (heading + (90 if f > 0 else -90)) % 360, abs(f) * straight))
+            offset = max(abs(f) * straight, MIN_VIA_OFFSET_M)
+            out.append(destination_point(p, (heading + (90 if f > 0 else -90)) % 360, offset))
     return out
 
 
@@ -239,6 +246,10 @@ class TomTomRouting(RoutingProvider):
             "vehicleCommercial": "true",
             "vehicleWeight": str(gross_kg),
             "vehicleMaxSpeed": "105",  # km/h ≈ 65 mph, a typical governed truck
+            # typical tractor + 53 ft trailer, so height/length restrictions apply
+            "vehicleHeight": "4.1",
+            "vehicleLength": "21.9",
+            "vehicleWidth": "2.6",
             "routeType": "fastest",
             "traffic": "true",
             "routeRepresentation": "polyline",
@@ -312,6 +323,20 @@ class TomTomRouting(RoutingProvider):
             traffic_delay_s=float(summary.get("trafficDelayInSeconds", 0)),
             generated=generated,
         )
+        if generated:
+            # a via point can snap onto a dead end: cut the out-and-back spur
+            durations = [b - a for a, b in zip(route.cum_drive_s, route.cum_drive_s[1:])]
+            kept, kept_d = _drop_spurs(route.coords, durations)
+            if len(kept) != len(route.coords):
+                route = build_route(
+                    route_id="?",
+                    provider="tomtom",
+                    coords=kept,
+                    segment_durations=kept_d,
+                    roads=top,
+                    traffic_delay_s=route.traffic_delay_s,
+                    generated=True,
+                )
         return route
 
     def routes(self, origin, dest, load_lb, departure):

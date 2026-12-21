@@ -13,7 +13,9 @@ Recommendation (assessment rule, applied lexicographically):
   3. lowest average risk (mile-weighted mean of level 0–4)
   4. shortest travel time
 Miles compare at 0.1 mi and average risk at 0.01 so float noise never
-decides a recommendation.
+decides a recommendation. Miles with no forecast (rare: a partial upstream
+failure) are counted as High for ranking, so missing data can never make a
+route look safer than it is.
 """
 
 from __future__ import annotations
@@ -109,7 +111,7 @@ def rank_key(risk: RouteRisk, travel_s: float) -> tuple:
     return (
         round(risk.miles(RiskLevel.NO_TRAVEL), MILE_PRECISION),
         round(risk.miles(RiskLevel.SEVERE), MILE_PRECISION),
-        round(risk.miles(RiskLevel.HIGH), MILE_PRECISION),
+        round(risk.miles(RiskLevel.HIGH) + risk.unknown_miles, MILE_PRECISION),
         round(risk.avg_risk, AVG_PRECISION),
         round(travel_s),
     )

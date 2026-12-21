@@ -25,6 +25,7 @@ from .domain.models import Checkpoint, Place, Route
 from .domain.risk import Assessment, RiskLevel, assess, continuous_score
 from .domain.sampling import SUPPORTED_INTERVALS_MI, checkpoint_miles, place_checkpoints, union_miles
 from .domain.scoring import Candidate, Recommendation, RouteRisk, recommend, score_route
+from .providers.errors import ProviderError
 from .providers.routing import get_routes
 from .providers.weather import HourlySeries, OpenMeteoClient, snap, window_for
 
@@ -34,6 +35,9 @@ HEATMAP_HOURS = 48
 ADVISOR_MAX_SHIFT_H = 24
 ADVISOR_INTERVAL_MI = 25
 DISPLAY_TOLERANCE_DEG = 0.0004  # ~40 m
+CHECKPOINT_BUDGET = 320  # distinct forecast locations per plan (plus ≤220 heatmap nodes)
+SNAP_STEPS = (0.05, 0.1, 0.15, 0.2, 0.3)
+MIN_COVERAGE = 0.9  # fraction of checkpoints that must have a forecast
 
 
 @dataclass(frozen=True)
@@ -85,36 +89,60 @@ def plan_events(req: PlanRequest, http: httpx.Client, weather: OpenMeteoClient) 
     yield {"type": "progress", "stage": "weather", "message": "Sampling forecasts at each checkpoint ETA"}
     longest_h = max(p.travel_s for p in plans) / 3600
     start, hours = window_for(req.departure, max(HEATMAP_HOURS, longest_h + ADVISOR_MAX_SHIFT_H))
-    cp_points = [snap((c.lat, c.lon)) for p in plans for c in p.checkpoints]
+    raw_points = [(c.lat, c.lon) for p in plans for c in p.checkpoints]
+    step = choose_snap(raw_points)
     lattice = build_lattice([p.route.coords for p in plans], max(p.route.distance_m for p in plans))
     grid_points = [n[2] for n in lattice.nodes]
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        cp_future = pool.submit(weather.fetch, cp_points, start, hours)
+    def key(c: Checkpoint) -> tuple[float, float]:
+        return snap((c.lat, c.lon), step)
+
+    pool = ThreadPoolExecutor(max_workers=2)
+    try:
+        cp_future = pool.submit(weather.fetch, [key(c) for p in plans for c in p.checkpoints], start, hours)
         grid_future = pool.submit(weather.fetch, grid_points, start, hours)
 
         series = cp_future.result()
+        covered = sum(1 for p in plans for c in p.checkpoints if key(c) in series)
+        if covered < MIN_COVERAGE * len(raw_points):
+            raise ProviderError("weather", "The weather service is busy (rate limit). Please try again in a minute.")
         mark("weather")
-        assessments = {
-            p.route.id: [_assess(series.get(snap((c.lat, c.lon))), c.eta, req.load_lb) for c in p.checkpoints] for p in plans
-        }
+        assessments = {p.route.id: [_assess(series.get(key(c)), c.eta, req.load_lb) for c in p.checkpoints] for p in plans}
         yield {
             "type": "analysis",
             "checkpoints": {
                 p.route.id: [serialize_checkpoint(c, a) for c, a in zip(p.checkpoints, assessments[p.route.id])] for p in plans
             },
             "intervals": {str(iv): analyze_interval(plans, assessments, iv) for iv in SUPPORTED_INTERVALS_MI},
+            "sampling": {"snap_deg": step, "forecast_points": len(set(map(key, (c for p in plans for c in p.checkpoints))))},
         }
         mark("analysis")
 
-        yield {"type": "advisor", **departure_advisor(plans, series, req)}
+        yield {"type": "advisor", **departure_advisor(plans, series, req, key)}
         mark("advisor")
 
-        grid_series = grid_future.result()
-        yield {"type": "heatmap", **serialize_heatmap(lattice, grid_series, req)}
+        # The heatmap is supporting context: if it fails, the plan still stands.
+        try:
+            grid_series = grid_future.result()
+            yield {"type": "heatmap", **serialize_heatmap(lattice, grid_series, req)}
+        except ProviderError as exc:
+            log.warning("heatmap unavailable: %s", exc)
+            yield {"type": "heatmap", "unavailable": True, "message": exc.message}
         mark("heatmap")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     yield {"type": "done", "timings_ms": timings, "weather_window": {"start": _iso(start), "hours": hours}}
+
+
+def choose_snap(points: list[tuple[float, float]]) -> float:
+    """Finest forecast-grid snapping that keeps the number of distinct
+    forecast locations within the per-plan budget (Open-Meteo bills each
+    location as one call; free tier allows 600/min)."""
+    for step in SNAP_STEPS:
+        if len({snap(p, step) for p in points}) <= CHECKPOINT_BUDGET:
+            return step
+    return SNAP_STEPS[-1]
 
 
 # --------------------------------------------------------------------------- analysis
@@ -144,7 +172,7 @@ def analyze_interval(plans: list[RoutePlan], assessments: dict, interval: int) -
     return {"routes": per_route, "recommendation": serialize_recommendation(rec, {c.route_id: c for c in candidates})}
 
 
-def departure_advisor(plans: list[RoutePlan], series: dict, req: PlanRequest) -> dict:
+def departure_advisor(plans: list[RoutePlan], series: dict, req: PlanRequest, key=None) -> dict:
     """Re-score every route for departures 0–24 h later using the same
     forecasts. Driving times are held constant (traffic changes ignored)."""
     options = []
@@ -158,7 +186,7 @@ def departure_advisor(plans: list[RoutePlan], series: dict, req: PlanRequest) ->
             for c in p.checkpoints:
                 if round(c.mile, 3) not in wanted:
                     continue
-                s = series.get(snap((c.lat, c.lon)))
+                s = series.get(key(c) if key else snap((c.lat, c.lon)))
                 cond = s.at(c.eta + delta) if s else None
                 if cond is None:
                     complete = False
@@ -276,12 +304,12 @@ def serialize_checkpoint(c: Checkpoint, assessed: tuple) -> dict:
         {
             "level": a.level.key,
             "conditions": {
-                "wind_mph": cond.wind_mph,
-                "gust_mph": cond.gust_mph,
-                "rain_in_hr": cond.rain_in_hr,
-                "snow_in_hr": cond.snow_in_hr,
-                "temp_f": cond.temp_f,
-                "weather_code": cond.weather_code,
+                "wind_mph": round(cond.wind_mph, 1),
+                "gust_mph": None if cond.gust_mph is None else round(cond.gust_mph, 1),
+                "rain_in_hr": round(cond.rain_in_hr, 3),
+                "snow_in_hr": round(cond.snow_in_hr, 3),
+                "temp_f": None if cond.temp_f is None else round(cond.temp_f, 1),
+                "weather_code": cond.weather_code if cond.weather_code is not None and cond.weather_code >= 0 else None,
             },
             "drivers": [{"factor": d.factor, "level": d.level.key, "detail": d.detail} for d in a.drivers],
             "load_rule": a.load_rule,

@@ -31,8 +31,9 @@ class PlanRequestSerializer(serializers.Serializer):
             raise serializers.ValidationError("Departure must be now or in the future.")
         if value > now + MAX_DEPARTURE_AHEAD:
             raise serializers.ValidationError("Forecasts are reliable only up to 7 days ahead.")
-        # Departing "now" with a few minutes' slack: plan from the current time.
-        return max(value, now - PAST_GRACE)
+        # A departure a few minutes in the past means "now": plan from the
+        # current time so the first ETAs and heatmap hour 0 aren't stale.
+        return max(value, now)
 
     def validate(self, attrs):
         o, d = attrs["origin"], attrs["destination"]

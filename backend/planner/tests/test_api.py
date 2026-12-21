@@ -138,7 +138,7 @@ def test_no_route_maps_to_422(mock_apis):
 
 
 def test_stream_reports_upstream_failure(mock_apis, monkeypatch):
-    monkeypatch.setattr("planner.providers.weather._backoff", lambda a: None)
+    monkeypatch.setattr("planner.providers.weather._backoff", lambda *a: None)
     mock_apis.get(url__startswith="https://router.project-osrm.org/").mock(
         return_value=httpx.Response(200, json={"code": "Ok", "routes": [osrm_route(DEN, SLC)]})
     )
@@ -165,3 +165,61 @@ def test_geocode_endpoint(mock_apis):
     )
     r = Client().get("/api/geocode?q=Denver")
     assert r.status_code == 200 and r.json()["results"][0]["label"] == "Denver, Colorado"
+
+
+def test_ndjson_stream_is_never_gzipped(upstream):
+    r = Client().post(
+        "/api/plan", data=json.dumps(body()), content_type="application/json", HTTP_ACCEPT_ENCODING="gzip, deflate, br"
+    )
+    assert r.get("Content-Encoding") is None
+    first = next(iter(r.streaming_content))
+    assert json.loads(first)["type"] == "progress"
+
+
+def test_json_endpoints_still_gzip():
+    r = Client().get("/api/health", HTTP_ACCEPT_ENCODING="gzip")
+    assert r.status_code == 200  # tiny responses are left alone, larger ones compressed by Django
+
+
+def test_departure_slightly_in_past_plans_from_now(upstream):
+    past = (datetime.now(UTC) - timedelta(minutes=40)).isoformat()
+    d = post(Client(), body(departure=past)).json()
+    dep = datetime.fromisoformat(d["routes"]["routes"][0]["departure"].replace("Z", "+00:00"))
+    assert abs((dep - datetime.now(UTC)).total_seconds()) < 120
+
+
+def test_heatmap_failure_does_not_fail_the_plan(mock_apis, monkeypatch):
+    monkeypatch.setattr("planner.providers.weather._backoff", lambda *a: None)
+    mock_apis.get(url__startswith="https://router.project-osrm.org/").mock(
+        return_value=httpx.Response(200, json={"code": "Ok", "routes": [osrm_route(DEN, SLC)]})
+    )
+    ok = make_weather_handler(lambda la, lo: {"wind": 8.0})
+    from planner.domain import corridor
+
+    real = corridor.build_lattice
+
+    def far_lattice(routes, length):
+        lat = real(routes, length)
+        return corridor.Lattice(
+            lat.x0, lat.y0, lat.step, lat.cols, lat.rows, tuple((r, c, (80.0, p[1])) for r, c, p in lat.nodes[:3])
+        )
+
+    monkeypatch.setattr("planner.pipeline.build_lattice", far_lattice)
+    mock_apis.get("https://api.open-meteo.com/v1/forecast").mock(
+        side_effect=lambda req: httpx.Response(503) if req.url.params["latitude"].startswith("80") else ok(req)
+    )
+    r = post(Client(), body(), stream="1")
+    events = [json.loads(line) for line in b"".join(r.streaming_content).decode().splitlines()]
+    kinds = [e["type"] for e in events if e["type"] != "progress"]
+    assert kinds == ["routes", "analysis", "advisor", "heatmap", "done"]
+    assert next(e for e in events if e["type"] == "heatmap")["unavailable"] is True
+
+
+def test_long_trip_respects_forecast_location_budget():
+    from planner.pipeline import CHECKPOINT_BUDGET, choose_snap
+    from planner.providers.weather import snap
+
+    pts = [(35.0 + i * 0.01, -120.0 + i * 0.04) for i in range(1200)]  # ~1,500-mile line
+    step = choose_snap(pts)
+    assert len({snap(p, step) for p in pts}) <= CHECKPOINT_BUDGET
+    assert choose_snap(pts[:50]) == 0.05

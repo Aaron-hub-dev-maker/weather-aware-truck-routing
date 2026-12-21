@@ -24,6 +24,7 @@ export interface PlanState {
   intervals: Record<string, IntervalAnalysis> | null;
   advisor: Advisor | null;
   heatmap: Heatmap | null;
+  heatmapNote: string | null;
   timings: Record<string, number> | null;
   loadLb: number; // the load the current plan was computed for
 }
@@ -36,6 +37,7 @@ const emptyPlan: PlanState = {
   intervals: null,
   advisor: null,
   heatmap: null,
+  heatmapNote: null,
   timings: null,
   loadLb: 0,
 };
@@ -78,7 +80,11 @@ interface Store {
   showHeatmap: boolean;
   playing: boolean;
   hoverCp: number | null; // index into the selected route's checkpoint list
+  hoverRouteId: string | null;
+  focus: { lon: number; lat: number; nonce: number } | null; // map fly-to request
   select: (id: string) => void;
+  setHoverRoute: (id: string | null) => void;
+  focusOn: (lon: number, lat: number) => void;
   setInterval: (iv: Interval) => void;
   setHour: (h: number) => void;
   setLayer: (l: HeatLayer) => void;
@@ -177,7 +183,12 @@ export const useStore = create<Store>((set, get) => ({
             break;
           case "heatmap":
             done("heatmap");
-            set((s) => ({ plan: { ...s.plan, heatmap: ev } }));
+            if ("unavailable" in ev) {
+              // supporting context only — the plan itself is complete
+              set((s) => ({ plan: { ...s.plan, heatmap: null, heatmapNote: "Weather heatmap is unavailable right now (forecast service busy)." } }));
+            } else {
+              set((s) => ({ plan: { ...s.plan, heatmap: ev, heatmapNote: null } }));
+            }
             break;
           case "done":
             set((s) => ({ status: "ready", stage: null, plan: { ...s.plan, timings: ev.timings_ms } }));
@@ -201,7 +212,11 @@ export const useStore = create<Store>((set, get) => ({
   showHeatmap: true,
   playing: false,
   hoverCp: null,
+  hoverRouteId: null,
+  focus: null,
   select: (selectedId) => set({ selectedId, hoverCp: null }),
+  setHoverRoute: (hoverRouteId) => set({ hoverRouteId }),
+  focusOn: (lon, lat) => set((s) => ({ focus: { lon, lat, nonce: (s.focus?.nonce ?? 0) + 1 } })),
   setInterval: (interval) =>
     set((s) => ({
       interval,

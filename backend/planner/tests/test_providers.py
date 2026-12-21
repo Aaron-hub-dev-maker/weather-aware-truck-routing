@@ -68,7 +68,7 @@ def test_weather_sums_rain_and_showers(mock_apis):
 
 
 def test_weather_error_is_typed(mock_apis, monkeypatch):
-    monkeypatch.setattr("planner.providers.weather._backoff", lambda a: None)
+    monkeypatch.setattr("planner.providers.weather._backoff", lambda *a: None)
     mock_apis.get("https://api.open-meteo.com/v1/forecast").mock(return_value=httpx.Response(429))
     start, hours = window_for(DEP, 24)
     with pytest.raises(ProviderError):
@@ -205,3 +205,55 @@ def test_photon_geocoding_formats_labels(mock_apis):
 
 def test_geocoding_ignores_tiny_queries():
     assert geocoding.search(httpx.Client(), "a") == []
+
+
+# ---------------------------------------------------------------- review regressions
+def test_missing_values_are_unknown_not_safe():
+    from planner.providers.weather import parse_location
+
+    p = {"hourly": {"wind_speed_10m": [None, 10], "rain": [0, 0], "snowfall": [0, 0], "weather_code": [None, 3]}}
+    s = parse_location(p, DEP.replace(minute=0), 2)
+    assert s.at(DEP.replace(minute=0)) is None  # null wind → unknown
+    assert s.at(DEP.replace(minute=0) + timedelta(hours=1)).wind_mph == 10
+
+
+def test_partial_chunk_failure_keeps_and_caches_the_rest(mock_apis, monkeypatch):
+    monkeypatch.setattr("planner.providers.weather._backoff", lambda *a: None)
+    ok = make_weather_handler(lambda la, lo: {"wind": 12})
+
+    def handler(request):
+        lats = request.url.params["latitude"].split(",")
+        return httpx.Response(429) if float(lats[0]) >= 50 else ok(request)
+
+    mock_apis.get("https://api.open-meteo.com/v1/forecast").mock(side_effect=handler)
+    pts = [(40.0 + i * 0.01, -100.0) for i in range(100)] + [(50.0 + i * 0.01, -100.0) for i in range(100)]
+    start, hours = window_for(DEP, 24)
+    client = OpenMeteoClient(httpx.Client())
+    out = client.fetch(pts, start, hours)
+    assert len(out) == 100 and pts[0] in out and pts[150] not in out
+    # the good chunk was cached: a second call only retries the failed one
+    calls_before = mock_apis.calls.call_count
+    client.fetch(pts[:100], start, hours)
+    assert mock_apis.calls.call_count == calls_before
+
+
+def test_retry_after_is_honoured(mock_apis, monkeypatch):
+    waits = []
+    monkeypatch.setattr("planner.providers.weather.time.sleep", lambda s: waits.append(s))
+    route = mock_apis.get("https://api.open-meteo.com/v1/forecast").mock(
+        side_effect=[httpx.Response(429, headers={"Retry-After": "2"}), make_weather_handler(lambda la, lo: {})]
+    )
+    start, hours = window_for(DEP, 24)
+    OpenMeteoClient(httpx.Client()).fetch([(39.0, -105.0)], start, hours)
+    assert waits == [2.0] and route.call_count == 2
+
+
+def test_short_trips_still_get_distinct_alternatives():
+    from planner.domain.geo import haversine_m
+    from planner.providers.routing import MIN_VIA_OFFSET_M, via_candidates
+
+    a, b = Place(39.74, -104.99), Place(39.76, -104.95)  # ~4 km apart
+    base = OsrmRouting._parse(osrm_route(a.latlon, b.latlon, n=20), generated=False)
+    vias = via_candidates(base, a, b)
+    mid = base.point_at(base.distance_m / 2)
+    assert min(haversine_m(mid, v) for v in vias[:4]) >= MIN_VIA_OFFSET_M * 0.99

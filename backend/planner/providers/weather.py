@@ -8,6 +8,8 @@ repeat trips never refetch the same grid cell.
 from __future__ import annotations
 
 import logging
+import math
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -22,9 +24,12 @@ log = logging.getLogger(__name__)
 
 HOURLY_VARS = ("wind_speed_10m", "wind_gusts_10m", "rain", "showers", "snowfall", "temperature_2m", "weather_code")
 CHUNK = 100
+ATTEMPTS = 3
+MAX_RETRY_AFTER_S = 5.0
 PARALLEL = 3
 CACHE_TTL_S = 30 * 60
 SNAP_DEG = 0.05  # ~5 km; well inside the forecast models' native resolution
+WINDOW_BUCKET_DAYS = 3
 
 LatLon = tuple[float, float]
 
@@ -56,17 +61,25 @@ class HourlySeries:
         f = x - i if self.hours > 1 else 0.0
 
         def lerp(arr: tuple[float, ...]) -> float:
-            if self.hours == 1:
-                return arr[0]
+            # exact hours use that hour's value alone, so a missing neighbour
+            # doesn't turn a known value into "unknown"
+            if self.hours == 1 or f == 0:
+                return arr[i]
+            if f == 1:
+                return arr[i + 1]
             return arr[i] + f * (arr[i + 1] - arr[i])
 
         nearest = i + (1 if f >= 0.5 and self.hours > 1 else 0)
+        wind, rain, snow = lerp(self.wind), lerp(self.rain), lerp(self.snow)
+        if math.isnan(wind) or math.isnan(rain) or math.isnan(snow):
+            return None  # a missing forecast value is "unknown", never "safe"
+        gust, temp = lerp(self.gust), lerp(self.temp)
         return Conditions(
-            wind_mph=round(lerp(self.wind), 1),
-            gust_mph=round(lerp(self.gust), 1),
-            rain_in_hr=round(lerp(self.rain), 3),
-            snow_in_hr=round(lerp(self.snow), 3),
-            temp_f=round(lerp(self.temp), 1),
+            wind_mph=wind,
+            gust_mph=None if math.isnan(gust) else gust,
+            rain_in_hr=rain,
+            snow_in_hr=snow,
+            temp_f=None if math.isnan(temp) else temp,
             weather_code=self.code[nearest],
         )
 
@@ -84,9 +97,10 @@ class HourlySeries:
 
 
 def _clean(values: list | None, n: int) -> tuple[float, ...]:
+    """Floats for the first ``n`` hours; missing/null values become NaN."""
     values = values or []
-    out = [float(v) if v is not None else 0.0 for v in values[:n]]
-    out += [0.0] * (n - len(out))
+    out = [float(v) if v is not None else math.nan for v in values[:n]]
+    out += [math.nan] * (n - len(out))
     return tuple(out)
 
 
@@ -98,10 +112,11 @@ def parse_location(payload: dict, start: datetime, hours: int) -> HourlySeries:
         start=start,
         wind=_clean(h.get("wind_speed_10m"), hours),
         gust=_clean(h.get("wind_gusts_10m"), hours),
-        rain=tuple(round(a + b, 3) for a, b in zip(rain, showers)),
+        # liquid precipitation = rain + convective showers (a missing showers value counts as 0)
+        rain=tuple(a + (0.0 if math.isnan(b) else b) for a, b in zip(rain, showers)),
         snow=_clean(h.get("snowfall"), hours),
         temp=_clean(h.get("temperature_2m"), hours),
-        code=tuple(int(v) for v in _clean(h.get("weather_code"), hours)),
+        code=tuple(-1 if math.isnan(v) else int(v) for v in _clean(h.get("weather_code"), hours)),
     )
 
 
@@ -112,6 +127,7 @@ def window_for(departure: datetime, hours_needed: float) -> tuple[datetime, int]
     start = dep.replace(hour=0, minute=0, second=0, microsecond=0)
     end = dep + timedelta(hours=hours_needed + 1)
     days = max(1, -(-int((end - start).total_seconds()) // 86400))
+    days = min(16, -(-days // WINDOW_BUCKET_DAYS) * WINDOW_BUCKET_DAYS)  # share cache across trips
     return start, days * 24
 
 
@@ -137,13 +153,28 @@ class OpenMeteoClient:
                 result[p] = hit
             else:
                 missing.append(p)
+        failures: list[ProviderError] = []
         if missing:
             chunks = [missing[i : i + CHUNK] for i in range(0, len(missing), CHUNK)]
             with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
-                for chunk, series in zip(chunks, pool.map(lambda c: self._fetch_chunk(c, start, hours), chunks)):
-                    result.update(dict(zip(chunk, series)))
-            cache.set_many({keys[p]: result[p] for p in missing}, CACHE_TTL_S)
-        log.info("weather: %d points (%d cached, %d fetched)", len(unique), len(unique) - len(missing), len(missing))
+                futures = {pool.submit(self._fetch_chunk, c, start, hours): c for c in chunks}
+                for fut, chunk in futures.items():
+                    try:
+                        got = dict(zip(chunk, fut.result()))
+                    except ProviderError as exc:  # keep what succeeded; callers decide if coverage is enough
+                        failures.append(exc)
+                        continue
+                    result.update(got)
+                    cache.set_many({keys[p]: s for p, s in got.items()}, CACHE_TTL_S)
+        log.info(
+            "weather: %d points (%d cached, %d fetched, %d failed)",
+            len(unique),
+            len(unique) - len(missing),
+            len(missing),
+            len(unique) - len(result),
+        )
+        if not result and failures:
+            raise failures[0]
         return result
 
     def _fetch_chunk(self, chunk: list[LatLon], start: datetime, hours: int) -> list[HourlySeries]:
@@ -168,22 +199,23 @@ class OpenMeteoClient:
         return [parse_location(p, start, hours) for p in payloads]
 
     def _get(self, params: dict) -> dict | list:
-        last_exc: Exception | None = None
-        for attempt in range(3):
+        last: str = ""
+        for attempt in range(ATTEMPTS):
+            retry_after: float | None = None
             try:
                 resp = self.http.get(self.base_url, params=params, timeout=20)
                 if resp.status_code == 429 or resp.status_code >= 500:
-                    last_exc = ProviderError("weather", f"Open-Meteo HTTP {resp.status_code}")
-                    _backoff(attempt)
-                    continue
-                if resp.status_code != 200:
-                    reason = _reason(resp)
-                    raise ProviderError("weather", f"Open-Meteo rejected the request: {reason}")
-                return resp.json()
+                    last = "rate limited" if resp.status_code == 429 else f"HTTP {resp.status_code}"
+                    retry_after = _retry_after(resp)
+                elif resp.status_code != 200:
+                    raise ProviderError("weather", f"Open-Meteo rejected the request: {_reason(resp)}")
+                else:
+                    return resp.json()
             except httpx.HTTPError as exc:
-                last_exc = exc
-                _backoff(attempt)
-        raise ProviderError("weather", f"Open-Meteo unavailable ({last_exc})")
+                last = str(exc) or exc.__class__.__name__
+            if attempt < ATTEMPTS - 1:
+                _backoff(attempt, retry_after)
+        raise ProviderError("weather", f"Weather service unavailable ({last}). Please try again in a minute.")
 
 
 def _reason(resp: httpx.Response) -> str:
@@ -193,7 +225,13 @@ def _reason(resp: httpx.Response) -> str:
         return resp.text[:200]
 
 
-def _backoff(attempt: int) -> None:
-    import time
+def _retry_after(resp: httpx.Response) -> float | None:
+    try:
+        return float(resp.headers.get("Retry-After", ""))
+    except ValueError:
+        return None
 
-    time.sleep(0.4 * (2**attempt))
+
+def _backoff(attempt: int, retry_after: float | None = None) -> None:
+    delay = 0.5 * (2**attempt) if retry_after is None else min(retry_after, MAX_RETRY_AFTER_S)
+    time.sleep(delay)

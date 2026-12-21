@@ -198,3 +198,10 @@ def test_lattice_stays_within_node_budget_and_covers_route():
     assert min(lats) < r.coords[0][0] + 0.5 and max(lats) > r.coords[-1][0] - 0.5
     nw, se = lat.bounds()
     assert nw[0] > se[0] and nw[1] < se[1]
+
+
+def test_unknown_miles_rank_as_high_not_as_safe():
+    clear = RouteRisk({N: 0.0, S: 0.0, H: 0.0, M: 0.0, L: 100.0}, 0.0, L)
+    unknown = RouteRisk({N: 0.0, S: 0.0, H: 0.0, M: 0.0, L: 50.0}, 0.0, L, unknown_miles=50.0)
+    rec = recommend([Candidate("U", unknown, 50), Candidate("C", clear, 100)])
+    assert rec.recommended_id == "C"
