@@ -4,6 +4,7 @@ _private/
 .env
 .env.*
 !.env.example
+!.env.production
 
 # Python
 __pycache__/
@@ -33,4 +34,8 @@ Thumbs.db
 # Local caches
 .cache/
 .ruff_cache/
+
+
+# Local tooling
+.claude/
 

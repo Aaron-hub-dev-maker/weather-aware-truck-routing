@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import { readNdjson } from "./ndjson";
+import { paintHeatmap } from "./heatmap";
+import { bounds, positionAt, riskSegments } from "./geometry";
+import { fromQuery, toQuery } from "./share";
+import { RAMPS, rampColor } from "./palette";
+import { duration, miles, weatherText } from "./format";
+import { cp, heatmap, route } from "../test/fixtures";
+
+function streamOf(text: string, chunk = 3): ReadableStream<Uint8Array> {
+  const bytes = new TextEncoder().encode(text);
+  return new ReadableStream({
+    start(c) {
+      for (let i = 0; i < bytes.length; i += chunk) c.enqueue(bytes.slice(i, i + chunk));
+      c.close();
+    },
+  });
+}
+
+describe("readNdjson", () => {
+  it("parses objects split across chunks, including multi-byte chars", async () => {
+    const out = [];
+    for await (const o of readNdjson(streamOf('{"a":1}\n{"b":"→ snow ❄"}\n\n{"c":3}', 2))) out.push(o);
+    expect(out).toEqual([{ a: 1 }, { b: "→ snow ❄" }, { c: 3 }]);
+  });
+});
+
+describe("paintHeatmap", () => {
+  it("colours nodes by value and interpolates between hours", () => {
+    const h = heatmap([0, 1, 2, 4]);
+    // make node 0 go 0 → 2 between hour 0 and 1
+    h.risk[0] = 0;
+    h.risk[1] = 2;
+    const buf = new Uint8ClampedArray(2 * 2 * 4);
+    paintHeatmap(h, "risk", 0.5, buf);
+    const at = (n: number) => Array.from(buf.slice(n * 4, n * 4 + 4));
+    expect(at(0)).toEqual(rampColor(RAMPS.risk.stops, 1).map(Math.round)); // halfway 0→2
+    expect(at(3)[3]).toBeGreaterThan(at(1)[3]); // No Travel more opaque than Moderate
+  });
+
+  it("leaves missing forecasts transparent", () => {
+    const h = heatmap([1, 1, 1, 1]);
+    h.risk.fill(-1, 0, h.hours);
+    const buf = new Uint8ClampedArray(16);
+    paintHeatmap(h, "risk", 0, buf);
+    expect(buf[3]).toBe(0);
+    expect(buf[7]).toBeGreaterThan(0);
+  });
+
+  it("clamps hours outside the forecast", () => {
+    const h = heatmap([2, 2, 2, 2]);
+    const a = paintHeatmap(h, "risk", 99, new Uint8ClampedArray(16));
+    const b = paintHeatmap(h, "risk", h.hours - 1, new Uint8ClampedArray(16));
+    expect(Array.from(a)).toEqual(Array.from(b));
+  });
+});
+
+describe("geometry", () => {
+  const r = route("A");
+  it("positions the truck by elapsed time", () => {
+    expect(positionAt(r, 0).mile).toBe(0);
+    expect(positionAt(r, 900).mile).toBeCloseTo(15);
+    const end = positionAt(r, 1e9);
+    expect(end.arrived).toBe(true);
+    expect(end.mile).toBe(100);
+  });
+
+  it("holds position while parked at an HOS stop", () => {
+    const parked = route("A", { vertex_times: [0, 600, 1200, 1800, 2400, 3000, 3000 + 1800, 3600 + 1800, 4200 + 1800, 4800 + 1800, 5400 + 1800] });
+    // between t=3000 and t=4800 the truck moves 10 miles in 1800 s → slowed, never backwards
+    const a = positionAt(parked, 3000).mile;
+    const b = positionAt(parked, 3900).mile;
+    expect(b).toBeGreaterThanOrEqual(a);
+  });
+
+  it("splits the route into checkpoint-owned stretches covering it exactly", () => {
+    const segs = riskSegments(r, [cp(0), cp(50, "severe"), cp(100)]);
+    expect(segs.map((s) => s.level)).toEqual(["low", "severe", "low"]);
+    expect(segs[1].coords[0][0]).toBeCloseTo(-100 + 25 * 0.02);
+    expect(segs[1].coords.at(-1)![0]).toBeCloseTo(-100 + 75 * 0.02);
+    expect(segs[0].coords[0]).toEqual(r.geometry[0]);
+    expect(segs[2].coords.at(-1)).toEqual(r.geometry.at(-1));
+  });
+
+  it("computes bounds over all routes", () => {
+    expect(bounds([r])).toEqual([
+      [-100, 40],
+      [-98, 40],
+    ]);
+  });
+});
+
+describe("share links", () => {
+  it("round-trips a trip, including commas in labels", () => {
+    const trip = {
+      origin: { lat: 39.7392, lon: -104.9903, label: "Denver, Colorado" },
+      destination: { lat: 40.7608, lon: -111.891, label: "Salt Lake City, Utah" },
+      departure: new Date("2026-12-22T15:00:00Z"),
+      loadLb: 42000,
+      hos: false,
+    };
+    const back = fromQuery(toQuery(trip))!;
+    expect(back.origin).toEqual(trip.origin);
+    expect(back.destination.label).toBe("Salt Lake City, Utah");
+    expect(back.departure.toISOString()).toBe(trip.departure.toISOString());
+    expect(back.loadLb).toBe(42000);
+    expect(back.hos).toBe(false);
+  });
+
+  it("rejects malformed coordinates", () => {
+    expect(fromQuery("?from=999,1,x&to=1,1,y")).toBeNull();
+    expect(fromQuery("?from=abc")).toBeNull();
+  });
+});
+
+describe("format", () => {
+  it("formats durations, miles and weather codes", () => {
+    expect(duration(45 * 60)).toBe("45 min");
+    expect(duration(9 * 3600 + 6 * 60)).toBe("9h 06m");
+    expect(duration(30 * 3600)).toBe("1d 6h 00m");
+    expect(miles(1234.4)).toBe("1,234 mi");
+    expect(weatherText(73)).toBe("Snow");
+    expect(weatherText(95)).toBe("Thunderstorm");
+  });
+});

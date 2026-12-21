@@ -1,0 +1,235 @@
+import { create } from "zustand";
+import { ApiError, planTrip } from "./lib/api";
+import { fromLocalInput, toLocalInput } from "./lib/format";
+import { toQuery } from "./lib/share";
+import type {
+  Advisor,
+  CheckpointDTO,
+  HeatLayer,
+  Heatmap,
+  Interval,
+  IntervalAnalysis,
+  Place,
+  RouteDTO,
+} from "./lib/types";
+
+export type Status = "idle" | "loading" | "ready" | "error";
+export type Stage = "routing" | "weather" | "analysis" | "advisor" | "heatmap";
+
+export interface PlanState {
+  routes: RouteDTO[];
+  provider: string | null;
+  fallbackReason: string | null;
+  checkpoints: Record<string, CheckpointDTO[]> | null;
+  intervals: Record<string, IntervalAnalysis> | null;
+  advisor: Advisor | null;
+  heatmap: Heatmap | null;
+  timings: Record<string, number> | null;
+  loadLb: number; // the load the current plan was computed for
+}
+
+const emptyPlan: PlanState = {
+  routes: [],
+  provider: null,
+  fallbackReason: null,
+  checkpoints: null,
+  intervals: null,
+  advisor: null,
+  heatmap: null,
+  timings: null,
+  loadLb: 0,
+};
+
+function nextHour(): Date {
+  const d = new Date();
+  d.setMinutes(0, 0, 0);
+  d.setHours(d.getHours() + 1);
+  return d;
+}
+
+interface Store {
+  // form
+  origin: Place | null;
+  destination: Place | null;
+  departure: string; // datetime-local value
+  loadLb: number;
+  hos: boolean;
+  setOrigin: (p: Place | null) => void;
+  setDestination: (p: Place | null) => void;
+  swap: () => void;
+  setDeparture: (v: string) => void;
+  setLoad: (v: number) => void;
+  setHos: (v: boolean) => void;
+
+  // plan
+  status: Status;
+  stage: Stage | null;
+  stagesDone: Stage[];
+  error: string | null;
+  plan: PlanState;
+  run: () => Promise<void>;
+  cancel: () => void;
+
+  // view
+  selectedId: string | null;
+  interval: Interval;
+  hour: number;
+  layer: HeatLayer;
+  showHeatmap: boolean;
+  playing: boolean;
+  hoverCp: number | null; // index into the selected route's checkpoint list
+  select: (id: string) => void;
+  setInterval: (iv: Interval) => void;
+  setHour: (h: number) => void;
+  setLayer: (l: HeatLayer) => void;
+  setShowHeatmap: (v: boolean) => void;
+  setPlaying: (v: boolean) => void;
+  setHoverCp: (i: number | null) => void;
+}
+
+let controller: AbortController | null = null;
+
+export const useStore = create<Store>((set, get) => ({
+  origin: null,
+  destination: null,
+  departure: toLocalInput(nextHour()),
+  loadLb: 42000,
+  hos: true,
+  setOrigin: (origin) => set({ origin }),
+  setDestination: (destination) => set({ destination }),
+  swap: () => set((s) => ({ origin: s.destination, destination: s.origin })),
+  setDeparture: (departure) => set({ departure }),
+  setLoad: (loadLb) => set({ loadLb: Math.max(0, Math.min(200000, Math.round(loadLb))) }),
+  setHos: (hos) => set({ hos }),
+
+  status: "idle",
+  stage: null,
+  stagesDone: [],
+  error: null,
+  plan: emptyPlan,
+
+  cancel: () => {
+    controller?.abort();
+    controller = null;
+    set({ status: get().plan.routes.length ? "ready" : "idle", stage: null });
+  },
+
+  run: async () => {
+    const { origin, destination, departure, loadLb, hos } = get();
+    if (!origin || !destination) {
+      set({ status: "error", error: "Choose an origin and a destination." });
+      return;
+    }
+    const dep = fromLocalInput(departure);
+    if (Number.isNaN(dep.getTime())) {
+      set({ status: "error", error: "Enter a valid departure date and time." });
+      return;
+    }
+    controller?.abort();
+    const ctrl = new AbortController();
+    controller = ctrl;
+    set({
+      status: "loading",
+      stage: "routing",
+      stagesDone: [],
+      error: null,
+      plan: { ...emptyPlan, loadLb },
+      selectedId: null,
+      hour: 0,
+      playing: false,
+      hoverCp: null,
+    });
+    const query = toQuery({ origin, destination, departure: dep, loadLb, hos });
+    window.history.replaceState(null, "", query);
+
+    const done = (s: Stage) => set((st) => ({ stagesDone: st.stagesDone.includes(s) ? st.stagesDone : [...st.stagesDone, s] }));
+    try {
+      for await (const ev of planTrip(
+        { origin, destination, departure: dep.toISOString(), load_weight_lb: loadLb, hos },
+        ctrl.signal,
+      )) {
+        if (ctrl.signal.aborted) return;
+        switch (ev.type) {
+          case "progress":
+            if (ev.stage === "weather") set({ stage: "weather" });
+            break;
+          case "routes":
+            done("routing");
+            set((s) => ({
+              plan: { ...s.plan, routes: ev.routes, provider: ev.routing.provider, fallbackReason: ev.routing.fallback_reason },
+              selectedId: ev.routes[0]?.id ?? null,
+            }));
+            break;
+          case "analysis": {
+            done("weather");
+            done("analysis");
+            const iv = get().interval;
+            set((s) => ({
+              stage: "advisor",
+              plan: { ...s.plan, checkpoints: ev.checkpoints, intervals: ev.intervals },
+              selectedId: ev.intervals[String(iv)]?.recommendation.recommended_id ?? s.selectedId,
+            }));
+            break;
+          }
+          case "advisor":
+            done("advisor");
+            set((s) => ({ stage: "heatmap", plan: { ...s.plan, advisor: ev } }));
+            break;
+          case "heatmap":
+            done("heatmap");
+            set((s) => ({ plan: { ...s.plan, heatmap: ev } }));
+            break;
+          case "done":
+            set((s) => ({ status: "ready", stage: null, plan: { ...s.plan, timings: ev.timings_ms } }));
+            break;
+        }
+      }
+      if (get().status === "loading") set({ status: "ready", stage: null });
+    } catch (e) {
+      if ((e as Error).name === "AbortError" || ctrl.signal.aborted) return;
+      const msg = e instanceof ApiError ? e.message : "Something went wrong while planning this trip.";
+      set({ status: "error", stage: null, error: msg });
+    } finally {
+      if (controller === ctrl) controller = null;
+    }
+  },
+
+  selectedId: null,
+  interval: 25,
+  hour: 0,
+  layer: "risk",
+  showHeatmap: true,
+  playing: false,
+  hoverCp: null,
+  select: (selectedId) => set({ selectedId, hoverCp: null }),
+  setInterval: (interval) =>
+    set((s) => ({
+      interval,
+      hoverCp: null,
+      // follow the recommendation if the user was looking at it
+      selectedId:
+        s.plan.intervals && s.selectedId === s.plan.intervals[String(s.interval)]?.recommendation.recommended_id
+          ? s.plan.intervals[String(interval)].recommendation.recommended_id
+          : s.selectedId,
+    })),
+  setHour: (hour) => set({ hour }),
+  setLayer: (layer) => set({ layer, showHeatmap: true }),
+  setShowHeatmap: (showHeatmap) => set({ showHeatmap }),
+  setPlaying: (playing) => set({ playing }),
+  setHoverCp: (hoverCp) => set({ hoverCp }),
+}));
+
+/** Checkpoints of the selected route for the active interval. */
+export function selectedCheckpoints(s: Pick<Store, "plan" | "selectedId" | "interval">): CheckpointDTO[] {
+  const id = s.selectedId;
+  if (!id || !s.plan.checkpoints || !s.plan.intervals) return [];
+  const all = s.plan.checkpoints[id] ?? [];
+  const idx = s.plan.intervals[String(s.interval)]?.routes[id]?.indices ?? [];
+  return idx.map((i) => all[i]);
+}
+
+export function checkpointsFor(s: Pick<Store, "plan" | "interval">, id: string): CheckpointDTO[] {
+  if (!s.plan.checkpoints || !s.plan.intervals) return [];
+  const all = s.plan.checkpoints[id] ?? [];
+  return (s.plan.intervals[String(s.interval)]?.routes[id]?.indices ?? []).map((i) => all[i]);
+}

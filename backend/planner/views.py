@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import httpx
 from django.conf import settings
 from django.http import StreamingHttpResponse
+from rest_framework.renderers import BaseRenderer, JSONRenderer
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
@@ -32,6 +33,18 @@ def http_client() -> httpx.Client:
 
 def weather_client() -> OpenMeteoClient:
     return OpenMeteoClient(http_client(), settings.OPEN_METEO_URL, settings.OPEN_METEO_API_KEY)
+
+
+class NdjsonRenderer(BaseRenderer):
+    """Lets clients ask for ``application/x-ndjson``; error payloads are then
+    rendered as a single JSON line."""
+
+    media_type = "application/x-ndjson"
+    format = "ndjson"
+    charset = "utf-8"
+
+    def render(self, data, accepted_media_type=None, renderer_context=None):
+        return (json.dumps(data, separators=(",", ":")) + "\n").encode()
 
 
 class PlanThrottle(AnonRateThrottle):
@@ -79,6 +92,7 @@ class PlanView(APIView):
     with ``?stream=0``."""
 
     throttle_classes = [PlanThrottle]
+    renderer_classes = [JSONRenderer, NdjsonRenderer]
 
     def post(self, request):
         ser = PlanRequestSerializer(data=request.data)

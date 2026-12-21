@@ -1,0 +1,82 @@
+import type { CheckpointDTO, Level, RouteDTO } from "./types";
+
+/** Binary search: index i with xs[i] <= x < xs[i+1] (clamped). */
+function bracket(xs: number[], x: number): number {
+  let lo = 0;
+  let hi = xs.length - 1;
+  if (x <= xs[0]) return 0;
+  if (x >= xs[hi]) return hi - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (xs[mid] <= x) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Where the truck is ``seconds`` after departure (parked during HOS stops,
+ * at the destination after arrival). */
+export function positionAt(route: RouteDTO, seconds: number): { lon: number; lat: number; mile: number; arrived: boolean } {
+  const t = route.vertex_times;
+  const g = route.geometry;
+  if (seconds >= t[t.length - 1]) {
+    const [lon, lat] = g[g.length - 1];
+    return { lon, lat, mile: route.distance_mi, arrived: true };
+  }
+  if (seconds <= 0) return { lon: g[0][0], lat: g[0][1], mile: 0, arrived: false };
+  const i = bracket(t, seconds);
+  const span = t[i + 1] - t[i];
+  const f = span > 0 ? (seconds - t[i]) / span : 0;
+  return {
+    lon: g[i][0] + f * (g[i + 1][0] - g[i][0]),
+    lat: g[i][1] + f * (g[i + 1][1] - g[i][1]),
+    mile: route.vertex_miles[i] + f * (route.vertex_miles[i + 1] - route.vertex_miles[i]),
+    arrived: false,
+  };
+}
+
+function pointAtMile(route: RouteDTO, mile: number): [number, number] {
+  const m = route.vertex_miles;
+  const i = bracket(m, mile);
+  const span = m[i + 1] - m[i];
+  const f = span > 0 ? Math.min(1, Math.max(0, (mile - m[i]) / span)) : 0;
+  const g = route.geometry;
+  return [g[i][0] + f * (g[i + 1][0] - g[i][0]), g[i][1] + f * (g[i + 1][1] - g[i][1])];
+}
+
+/** Slice a route into the stretches "owned" by each checkpoint (half-way to
+ * its neighbours — the same attribution the backend uses for miles), each
+ * coloured by that checkpoint's level. */
+export function riskSegments(route: RouteDTO, cps: CheckpointDTO[]): { coords: [number, number][]; level: Level | null; idx: number }[] {
+  if (cps.length === 0) return [{ coords: route.geometry, level: null, idx: -1 }];
+  const out: { coords: [number, number][]; level: Level | null; idx: number }[] = [];
+  const m = route.vertex_miles;
+  for (let k = 0; k < cps.length; k++) {
+    const start = k === 0 ? 0 : (cps[k - 1].mile + cps[k].mile) / 2;
+    const end = k === cps.length - 1 ? route.distance_mi : (cps[k].mile + cps[k + 1].mile) / 2;
+    if (end <= start) continue;
+    const coords: [number, number][] = [pointAtMile(route, start)];
+    for (let i = bracket(m, start) + 1; i < m.length && m[i] < end; i++) coords.push(route.geometry[i]);
+    coords.push(pointAtMile(route, end));
+    out.push({ coords, level: cps[k].level, idx: k });
+  }
+  return out;
+}
+
+export function bounds(routes: RouteDTO[]): [[number, number], [number, number]] {
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  for (const r of routes)
+    for (const [x, y] of r.geometry) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  return [
+    [minX, minY],
+    [maxX, maxY],
+  ];
+}
