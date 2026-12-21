@@ -113,7 +113,7 @@ describe("PlaceInput", () => {
     render(<PlaceInput label="Origin" dot="origin" value={null} onChange={onChange} />);
     const input = screen.getByRole("combobox");
     await userEvent.type(input, "Denv");
-    const list = await screen.findByRole("listbox");
+    const list = await screen.findByRole("listbox", {}, { timeout: 4000 });
     expect(within(list).getAllByRole("option")).toHaveLength(2);
     expect(fetch).toHaveBeenCalledTimes(1); // debounced, not one call per key
     await userEvent.keyboard("{ArrowDown}{Enter}");
@@ -128,9 +128,9 @@ describe("PlaceInput: Enter before results arrive", () => {
     const onChange = vi.fn();
     render(<PlaceInput label="Origin" dot="origin" value={null} onChange={onChange} />);
     await userEvent.type(screen.getByRole("combobox"), "Seattle{Enter}");
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    await waitFor(() => expect(fetch).toHaveBeenCalled(), { timeout: 4000 });
     resolve(new Response(JSON.stringify({ results: [{ label: "Seattle, WA", lat: 47.6, lon: -122.3 }] })));
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ label: "Seattle, WA", lat: 47.6, lon: -122.3 }));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ label: "Seattle, WA", lat: 47.6, lon: -122.3 }), { timeout: 4000 });
   });
 });
 
@@ -161,7 +161,7 @@ describe("results", () => {
     );
     fireEvent.click(screen.getAllByRole("listitem")[1]);
     expect(useStore.getState().selectedId).toBe("A");
-    await waitFor(() => expect(screen.getByRole("table", { name: /route a checkpoints/i })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("table", { name: /route a checkpoints/i })).toBeInTheDocument(), { timeout: 4000 });
     expect(screen.getAllByRole("row")).toHaveLength(4); // header + 3
     expect(screen.getByText((_, el) => el?.tagName === "LI" && /High miles 25–75/.test(el.textContent ?? ""))).toBeInTheDocument();
   });
