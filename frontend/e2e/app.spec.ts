@@ -191,3 +191,18 @@ test("mid-stream failure keeps routes and explains the error", async ({ page }) 
   await expect(page.getByRole("list", { name: "Route options" }).getByRole("listitem")).toHaveCount(routesEv.routes.length);
 });
 
+
+test("responsive layout: floating panel on desktop, map-first stack on phones", async ({ page, isMobile }) => {
+  await page.goto("/");
+  const map = await page.getByTestId("map").boundingBox();
+  const panel = await page.getByRole("complementary", { name: "Trip planner" }).boundingBox();
+  const vw = page.viewportSize()!.width;
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw); // no sideways scroll
+  if (isMobile) {
+    expect(map!.y).toBeLessThan(panel!.y); // map on top
+    expect(panel!.width).toBeGreaterThan(vw - 2);
+  } else {
+    expect(map!.width).toBeGreaterThanOrEqual(vw - 2); // full-bleed map
+    expect(panel!.x).toBeGreaterThan(0); // floating card
+  }
+});
