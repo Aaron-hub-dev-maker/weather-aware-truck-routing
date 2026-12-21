@@ -73,7 +73,7 @@ export function TripForm() {
       <div className="grid grid-cols-[1fr_auto] gap-2">
         <div>
           <label htmlFor="departure" className="field-label">
-            Departure <span className="text-slate-500">({tzName()})</span>
+            Departure <span className="text-slate-400">({tzName()})</span>
           </label>
           <input
             id="departure"
@@ -112,7 +112,7 @@ export function TripForm() {
           aria-valuetext={lb(s.loadLb)}
           style={{ "--fill": `${(Math.min(s.loadLb, 50000) / 50000) * 100}%` } as React.CSSProperties}
         />
-        <div className="relative h-4 text-[10px] text-slate-500" aria-hidden>
+        <div className="relative h-4 text-[10px] text-slate-400" aria-hidden>
           <span className="tick" style={{ left: "60%" }}>
             30k · wind rule
           </span>

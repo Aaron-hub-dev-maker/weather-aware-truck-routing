@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { selectedCheckpoints, useStore } from "../store";
 import { LEVEL_COLOR, LEVEL_LABEL } from "../lib/palette";
 import { shortClock } from "../lib/format";
@@ -9,7 +9,7 @@ import { shortClock } from "../lib/format";
  * truck spends on it, HOS stops are hatched, and arrival is marked. Scrubbing
  * the slider therefore shows exactly which weather the truck is in.
  */
-export function RiskRibbon({ maxHour }: { maxHour: number }) {
+export const RiskRibbon = memo(function RiskRibbon({ maxHour }: { maxHour: number }) {
   const plan = useStore((s) => s.plan);
   const selectedId = useStore((s) => s.selectedId);
   const interval = useStore((s) => s.interval);
@@ -54,4 +54,4 @@ export function RiskRibbon({ maxHour }: { maxHour: number }) {
       {parts.arrive <= maxHour && <span className="ribbon-arrive" style={{ left: pct(parts.arrive) }} title="Arrival" />}
     </div>
   );
-}
+});

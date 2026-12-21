@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { selectedCheckpoints, useStore } from "../store";
 import { LEVEL_COLOR, LEVEL_LABEL, LEVEL_RANK } from "../lib/palette";
-import { clock, duration, miles, shortClock, weatherText } from "../lib/format";
+import { clock, duration, miles, shortClock, tzName, weatherText } from "../lib/format";
 import { INTERVALS, LEVELS, type CheckpointDTO, type Level, type RouteDTO, type RouteRisk } from "../lib/types";
 
 export function LevelPill({ level, small }: { level: Level | null; small?: boolean }) {
@@ -75,9 +75,9 @@ export function IntervalToggle() {
   const interval = useStore((s) => s.interval);
   const setInterval = useStore((s) => s.setInterval);
   return (
-    <div className="segmented" role="radiogroup" aria-label="Weather sampling interval">
+    <div className="segmented" role="group" aria-label="Weather sampling interval">
       {INTERVALS.map((iv) => (
-        <button key={iv} role="radio" aria-checked={interval === iv} className={interval === iv ? "is-on" : ""} onClick={() => setInterval(iv)}>
+        <button key={iv} type="button" aria-pressed={interval === iv} className={interval === iv ? "is-on" : ""} onClick={() => setInterval(iv)}>
           {iv} mi
         </button>
       ))}
@@ -107,9 +107,10 @@ export function RouteCards() {
         const isRec = rec?.recommended_id === id;
         const reason = rec?.reasons.find((x) => x.other_id === id);
         return (
+          <div key={id} role="listitem">
           <button
-            key={id}
-            role="listitem"
+            type="button"
+            aria-label={`Route ${id} ${r.name}${isRec ? ", recommended" : ""}`}
             className={`route-card ${selectedId === id ? "is-selected" : ""} ${isRec ? "is-rec" : ""} ${hoverRouteId === id ? "is-hover" : ""}`}
             style={{ animationDelay: `${rank * 45}ms` }}
             onClick={() => select(id)}
@@ -126,7 +127,7 @@ export function RouteCards() {
                   </div>
                   <div className="text-xs text-slate-400 tabular-nums">
                     {miles(r.distance_mi)} · {duration(r.travel_s)}
-                    {r.travel_s > fastest + 60 && <span className="text-slate-500"> (+{duration(r.travel_s - fastest)})</span>}
+                    {r.travel_s > fastest + 60 && <span className="text-slate-400"> (+{duration(r.travel_s - fastest)})</span>}
                   </div>
                 </div>
               </div>
@@ -134,7 +135,7 @@ export function RouteCards() {
                 {isRec ? (
                   <span className="badge-rec">★ Recommended</span>
                 ) : rec ? (
-                  <span className="text-[11px] text-slate-500">#{rank + 1}</span>
+                  <span className="text-[11px] text-slate-400">#{rank + 1}</span>
                 ) : null}
                 {risk && <div className="mt-1"><LevelPill level={risk.max_level} small /></div>}
               </div>
@@ -143,14 +144,15 @@ export function RouteCards() {
               <RiskStrip route={r} cps={cps} />
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
-              {risk ? <MilesByLevel risk={risk} /> : <span className="text-slate-500">Sampling weather…</span>}
+              {risk ? <MilesByLevel risk={risk} /> : <span className="text-slate-400">Sampling weather…</span>}
               <span className="shrink-0 text-slate-400">Arrive {shortClock(r.arrival)}</span>
             </div>
             {!isRec && reason && (
-              <div className="mt-1 text-left text-[11px] text-slate-500">Not chosen: {notChosen(rec!.recommended_id, reason, r.travel_s - fastestOf(plan.routes, rec!.recommended_id))}</div>
+              <div className="mt-1 text-left text-[11px] text-slate-400">Not chosen: {notChosen(rec!.recommended_id, reason, r.travel_s - fastestOf(plan.routes, rec!.recommended_id))}</div>
             )}
-            {r.generated && <div className="mt-1 text-left text-[10px] uppercase tracking-wide text-slate-500">alternate corridor via waypoint</div>}
+            {r.generated && <div className="mt-1 text-left text-[10px] uppercase tracking-wide text-slate-400">alternate corridor via waypoint</div>}
           </button>
+          </div>
         );
       })}
     </div>
@@ -176,7 +178,7 @@ export function RecommendationBanner() {
       {r && risk && (
         <div className="bento" aria-label="Recommended route summary">
           <div>
-            <span>Arrive</span>
+            <span>Arrive ({tzName()})</span>
             <b>{shortClock(r.arrival)}</b>
           </div>
           <div>
@@ -227,7 +229,7 @@ export function DepartureAdvisor() {
   return (
     <section aria-labelledby="advisor-h" className="panel-section">
       <h3 id="advisor-h" className="section-title">
-        Departure window <span className="font-normal text-slate-500">· best route if you leave later</span>
+        Departure window <span className="font-normal text-slate-400">· best route if you leave later</span>
       </h3>
       <div className="advisor-bars" role="group" aria-label="Risk of the best route by departure hour; select a bar to re-plan">
         {advisor.options.map((o) => (
@@ -243,7 +245,7 @@ export function DepartureAdvisor() {
           />
         ))}
       </div>
-      <div className="mt-1 flex justify-between text-[10px] text-slate-500">
+      <div className="mt-1 flex justify-between text-[10px] text-slate-400">
         <span>now</span>
         <span>+12 h</span>
         <span>+24 h</span>
@@ -284,7 +286,7 @@ export function CheckpointList() {
     <section aria-labelledby="cp-h" className="panel-section">
       <div className="flex items-baseline justify-between">
         <h3 id="cp-h" className="section-title">
-          Route {route.id} checkpoints <span className="font-normal text-slate-500">· {cps.length} every {s.interval} mi</span>
+          Route {route.id} checkpoints <span className="font-normal text-slate-400">· {cps.length} every {s.interval} mi</span>
         </h3>
       </div>
       {risk && risk.hazards.length > 0 && (
@@ -300,7 +302,7 @@ export function CheckpointList() {
       <div className="cp-list" role="table" aria-label={`Route ${route.id} checkpoints`} onMouseLeave={() => s.setHoverCp(null)}>
         <div className="cp-row cp-head" role="row">
           <span role="columnheader">Mile</span>
-          <span role="columnheader">ETA</span>
+          <span role="columnheader">ETA {tzName()}</span>
           <span role="columnheader" className="text-right">Wind</span>
           <span role="columnheader" className="text-right">Rain</span>
           <span role="columnheader" className="text-right">Snow</span>
@@ -321,7 +323,7 @@ export function CheckpointList() {
             <div
               key={i}
               role="row"
-              tabIndex={0}
+              tabIndex={i === (s.hoverCp ?? 0) ? 0 : -1}
               className={`cp-row ${s.hoverCp === i ? "is-hover" : ""}`}
               onMouseEnter={() => s.setHoverCp(i)}
               onFocus={() => s.setHoverCp(i)}
@@ -332,7 +334,16 @@ export function CheckpointList() {
                 s.setHour(Math.max(0, Math.min(48, Math.round(h * 4) / 4)));
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") (e.currentTarget as HTMLElement).click();
+                // one Tab stop for the whole table; arrows move between rows
+                const el = e.currentTarget as HTMLElement;
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  el.click();
+                } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const next = (e.key === "ArrowDown" ? el.nextElementSibling : el.previousElementSibling) as HTMLElement | null;
+                  if (next?.getAttribute("role") === "row" && !next.classList.contains("cp-head")) next.focus();
+                }
               }}
               title={c ? weatherText(c.weather_code) : "No forecast for this ETA"}
             >
@@ -345,7 +356,7 @@ export function CheckpointList() {
                   {cell("snow", `${c.snow_in_hr.toFixed(2)}″`)}
                 </>
               ) : (
-                <span role="cell" className="col-span-3 text-right text-slate-500">no forecast</span>
+                <span role="cell" className="col-span-3 text-right text-slate-400">no forecast</span>
               )}
               <span role="cell" className="text-right">
                 <LevelPill level={cp.level} small />

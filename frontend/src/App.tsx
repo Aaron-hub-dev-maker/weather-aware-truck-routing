@@ -26,7 +26,7 @@ function Progress() {
   if (status !== "loading" && !timings) return null;
   if (status !== "loading" && timings)
     return (
-      <p className="text-[11px] text-slate-500" data-testid="timings">
+      <p className="text-[11px] text-slate-400" data-testid="timings">
         Planned in {(timings.heatmap / 1000).toFixed(1)} s · routes {(timings.routing / 1000).toFixed(1)} s · forecasts {((timings.weather - timings.routing) / 1000).toFixed(1)} s
       </p>
     );
@@ -199,7 +199,7 @@ export default function App() {
             <div className="flex items-center justify-between gap-2 pt-1">
               <h2 className="section-title !mb-0">
                 {routes.length} route{routes.length > 1 ? "s" : ""}
-                <span className="ml-1 font-normal text-slate-500">
+                <span className="ml-1 font-normal text-slate-400">
                   · {provider === "tomtom" ? "TomTom truck routing" : "OSRM"} · {loadLb.toLocaleString()} lb
                 </span>
               </h2>
@@ -214,13 +214,13 @@ export default function App() {
         )}
 
         {routes.length === 0 && status !== "loading" && <EmptyHero />}
-        <footer className="mt-auto pt-2 text-[10px] text-slate-600">
+        <footer className="mt-auto pt-2 text-[10px] text-slate-400">
           Routing © TomTom / OSRM · Weather © Open-Meteo · Map © CARTO, OpenStreetMap
         </footer>
       </aside>
 
       <main className="map-wrap">
-        <Suspense fallback={<div className="absolute inset-0 grid place-items-center text-sm text-slate-500">Loading map…</div>}>
+        <Suspense fallback={<div className="absolute inset-0 grid place-items-center text-sm text-slate-400">Loading map…</div>}>
           <MapView />
         </Suspense>
         <RiskKey />

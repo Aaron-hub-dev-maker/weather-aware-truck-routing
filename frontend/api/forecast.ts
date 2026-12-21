@@ -16,8 +16,20 @@ export async function GET(request: Request): Promise<Response> {
   if ("error" in built) {
     return Response.json({ error: true, reason: built.error }, { status: 400 });
   }
-  const upstream = await fetch(built.url, { headers: { "User-Agent": "weather-aware-truck-routing/1.0" } });
-  const body = await upstream.text();
+  let upstream: Response;
+  let body: string;
+  try {
+    upstream = await fetch(built.url, {
+      headers: { "User-Agent": "weather-aware-truck-routing/1.0" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    body = await upstream.text();
+  } catch (e) {
+    return Response.json(
+      { error: true, reason: `upstream unavailable: ${(e as Error).name}` },
+      { status: 502, headers: { "Cache-Control": "no-store" } },
+    );
+  }
   return new Response(body, {
     status: upstream.status,
     headers: {

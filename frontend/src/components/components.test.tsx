@@ -1,3 +1,4 @@
+import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -6,7 +7,7 @@ import { TripForm } from "./TripForm";
 import { PlaceInput } from "./PlaceInput";
 import { CheckpointList, RecommendationBanner, RouteCards } from "./Results";
 import { TimeScrubber } from "./TimeScrubber";
-import { ndjsonResponse, planEvents } from "../test/fixtures";
+import { ndjsonResponse, planEvents, route } from "../test/fixtures";
 
 const initial = useStore.getState();
 
@@ -159,7 +160,7 @@ describe("results", () => {
         <CheckpointList />
       </>,
     );
-    fireEvent.click(screen.getAllByRole("listitem")[1]);
+    fireEvent.click(within(screen.getAllByRole("listitem")[1]).getByRole("button"));
     expect(useStore.getState().selectedId).toBe("A");
     await waitFor(() => expect(screen.getByRole("table", { name: /route a checkpoints/i })).toBeInTheDocument(), { timeout: 4000 });
     expect(screen.getAllByRole("row")).toHaveLength(4); // header + 3
@@ -180,9 +181,9 @@ describe("TimeScrubber", () => {
     const slider = screen.getByRole("slider", { name: /forecast hour/i });
     fireEvent.change(slider, { target: { value: "1.5" } });
     expect(useStore.getState().hour).toBe(1.5);
-    fireEvent.click(screen.getByRole("radio", { name: "Wind" }));
+    fireEvent.click(screen.getByRole("button", { name: "Wind" }));
     expect(useStore.getState().layer).toBe("wind");
-    fireEvent.click(screen.getByRole("radio", { name: "Off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Off" }));
     expect(useStore.getState().showHeatmap).toBe(false);
   });
 });
@@ -193,5 +194,37 @@ describe("notChosen sentences", () => {
     expect(notChosen("B", { criterion: "travel_time", text: "" }, 3600 * 12 + 45 * 60)).toBe("just as safe, but 12h 45m slower than Route B.");
     expect(notChosen("B", { criterion: "no_travel_miles", text: "avoids No Travel conditions (0 mi vs 4 mi on Route A)" }, 0)).toMatch(/^Route B avoids/);
     expect(notChosen("B", { criterion: "severe_miles", text: "fewer Severe miles than Route A (0 vs 34)" }, 0)).toBe("Route B has fewer Severe miles than Route A (0 vs 34).");
+  });
+});
+
+describe("review regressions", () => {
+  it("typing into a chosen place edits it instead of wiping it", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ results: [] })));
+    function Harness() {
+      const [v, setV] = React.useState<import("../lib/types").Place | null>({ label: "Denver, CO", lat: 39.7, lon: -105 });
+      return <PlaceInput label="Origin" dot="origin" value={v} onChange={setV} />;
+    }
+    render(<Harness />);
+    const input = screen.getByRole("combobox");
+    await userEvent.type(input, "x");
+    expect(input).toHaveValue("Denver, COx");
+  });
+
+  it("cancelling before the analysis drops the partial plan", async () => {
+    useStore.setState({
+      status: "loading",
+      plan: { ...useStore.getState().plan, routes: [route("A")], intervals: null },
+    });
+    act(() => useStore.getState().cancel());
+    expect(useStore.getState().status).toBe("idle");
+    expect(useStore.getState().plan.routes).toHaveLength(0);
+  });
+
+  it("a stream that ends without 'done' is reported, not shown as ready", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(ndjsonResponse(planEvents().slice(0, 3)));
+    useStore.setState({ origin: { label: "a", lat: 1, lon: 1 }, destination: { label: "b", lat: 2, lon: 2 } });
+    await act(() => useStore.getState().run());
+    expect(useStore.getState().status).toBe("error");
+    expect(useStore.getState().error).toMatch(/interrupted/);
   });
 });

@@ -117,7 +117,13 @@ export const useStore = create<Store>((set, get) => ({
   cancel: () => {
     controller?.abort();
     controller = null;
-    set({ status: get().plan.routes.length ? "ready" : "idle", stage: null });
+    // A plan without its risk analysis is not a result: drop the partial routes.
+    if (!get().plan.intervals) {
+      set({ status: "idle", stage: null, plan: emptyPlan, selectedId: null });
+      window.history.replaceState(null, "", window.location.pathname);
+    } else {
+      set({ status: "ready", stage: null });
+    }
   },
 
   run: async () => {
@@ -195,7 +201,10 @@ export const useStore = create<Store>((set, get) => ({
             break;
         }
       }
-      if (get().status === "loading") set({ status: "ready", stage: null });
+      if (!ctrl.signal.aborted && get().status === "loading") {
+        // the stream ended without "done": the connection dropped mid-plan
+        set({ status: "error", stage: null, error: "The connection to the routing server was interrupted. Please try again." });
+      }
     } catch (e) {
       if ((e as Error).name === "AbortError" || ctrl.signal.aborted) return;
       const msg = e instanceof ApiError ? e.message : "Something went wrong while planning this trip.";

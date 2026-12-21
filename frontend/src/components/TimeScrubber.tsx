@@ -73,7 +73,7 @@ export function TimeScrubber() {
             <span className="font-semibold tabular-nums text-slate-100">
               T+{hour.toFixed(hour % 1 === 0 ? 0 : 1)} h{at && <span className="ml-2 font-normal text-slate-400">{clock(at)}</span>}
             </span>
-            <span className="hint text-slate-500">{heatmap ? "ribbon = selected route's risk over time" : heatmapNote ?? "heatmap loading…"}</span>
+            <span className="hint text-slate-400">{heatmap ? "ribbon = selected route's risk over time" : heatmapNote ?? "heatmap loading…"}</span>
           </div>
           <RiskRibbon maxHour={max} />
           <input
@@ -81,7 +81,7 @@ export function TimeScrubber() {
             className="range range-time"
             min={0}
             max={max}
-            step={0.25}
+            step={playing ? "any" : 0.25}
             value={hour}
             disabled={!heatmap}
             aria-label="Forecast hour after departure"
@@ -92,7 +92,7 @@ export function TimeScrubber() {
             }}
             style={{ "--fill": `${(hour / max) * 100}%` } as React.CSSProperties}
           />
-          <div className="flex justify-between text-[10px] text-slate-500" aria-hidden>
+          <div className="flex justify-between text-[10px] text-slate-400" aria-hidden>
             {[0, 12, 24, 36, 48].map((h) => (
               <span key={h}>{h}h</span>
             ))}
@@ -100,13 +100,13 @@ export function TimeScrubber() {
         </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <div className="segmented" role="radiogroup" aria-label="Heatmap layer">
+        <div className="segmented" role="group" aria-label="Heatmap layer">
           {LAYERS.map((l) => (
-            <button key={l.id} role="radio" aria-checked={layer === l.id && show} className={layer === l.id && show ? "is-on" : ""} onClick={() => setLayer(l.id)}>
+            <button key={l.id} type="button" aria-pressed={layer === l.id && show} className={layer === l.id && show ? "is-on" : ""} onClick={() => setLayer(l.id)}>
               {l.label}
             </button>
           ))}
-          <button role="radio" aria-checked={!show} className={!show ? "is-on" : ""} onClick={() => setShow(false)}>
+          <button type="button" aria-pressed={!show} className={!show ? "is-on" : ""} onClick={() => setShow(false)}>
             Off
           </button>
         </div>
@@ -118,7 +118,7 @@ export function TimeScrubber() {
             ))}
           </div>
         </div>
-        <span className="text-[10px] text-slate-500">{ramp.unit}</span>
+        <span className="text-[10px] text-slate-400">{ramp.unit}</span>
       </div>
     </div>
   );

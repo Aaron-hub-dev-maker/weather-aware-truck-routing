@@ -26,8 +26,12 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
 
   // reflect external changes (swap, shared link, presets)
   useEffect(() => {
-    setText(value?.label ?? "");
-    typed.current = false;
+    if (value) {
+      setText(value.label);
+      typed.current = false;
+    } else if (!typed.current) {
+      setText(""); // cleared from outside (e.g. swap into an empty slot)
+    }
   }, [value]);
 
   useEffect(() => {

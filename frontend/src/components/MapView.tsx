@@ -35,10 +35,22 @@ const levelColorExpr: maplibregl.ExpressionSpecification = [
 ];
 
 /** Map padding that keeps routes clear of the floating panel and scrubber. */
-function fitPadding(): maplibregl.PaddingOptions {
-  return window.innerWidth > 900
-    ? { top: 64, bottom: 190, left: 490, right: 72 }
-    : { top: 36, bottom: 170, left: 28, right: 28 };
+function fitPadding(map?: MLMap): maplibregl.PaddingOptions {
+  const pad =
+    window.innerWidth > 900
+      ? { top: 64, bottom: 190, left: 490, right: 72 }
+      : { top: 36, bottom: 170, left: 28, right: 28 };
+  // never pad away more than ~70% of the canvas (short/landscape screens)
+  const c = map?.getContainer();
+  if (c) {
+    const vScale = Math.min(1, (c.clientHeight * 0.7) / (pad.top + pad.bottom));
+    const hScale = Math.min(1, (c.clientWidth * 0.7) / (pad.left + pad.right));
+    pad.top = Math.round(pad.top * vScale);
+    pad.bottom = Math.round(pad.bottom * vScale);
+    pad.left = Math.round(pad.left * hScale);
+    pad.right = Math.round(pad.right * hScale);
+  }
+  return pad;
 }
 
 function esc(s: string): string {
@@ -77,6 +89,7 @@ export function MapView() {
   const trucks = useRef<Map<string, maplibregl.Marker>>(new Map());
   const stopMarkers = useRef<maplibregl.Marker[]>([]);
   const chips = useRef<maplibregl.Marker[]>([]);
+  const lastPair = useRef("");
   const popup = useRef<maplibregl.Popup | null>(null);
   const heatCanvas = useRef<HTMLCanvasElement | null>(null);
   const heatSmall = useRef<HTMLCanvasElement | null>(null);
@@ -137,8 +150,8 @@ export function MapView() {
         layout: { "line-cap": "butt", "line-join": "round" },
         paint: {
           "line-color": levelColorExpr,
-          "line-width": ["interpolate", ["linear"], ["zoom"], 4, ["case", ["==", ["get", "hover"], 1], 3.5, 2.2], 10, ["case", ["==", ["get", "hover"], 1], 6, 4]],
-          "line-opacity": ["case", ["==", ["get", "hover"], 1], 0.95, 0.55],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 2.2, 10, 4],
+          "line-opacity": 0.55,
           "line-dasharray": [2, 1.4],
         },
       });
@@ -247,23 +260,25 @@ export function MapView() {
       el.setAttribute("aria-label", `${kind}: ${p.label}`);
       markers.current.push(new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map));
     }
-    if (!routes.length && origin && destination) {
+    const pairKey = origin && destination ? `${origin.lat},${origin.lon}|${destination.lat},${destination.lon}` : "";
+    if (origin && destination && pairKey !== lastPair.current && !useStore.getState().plan.routes.length) {
+      lastPair.current = pairKey;
       map.fitBounds(
         [
           [Math.min(origin.lon, destination.lon), Math.min(origin.lat, destination.lat)],
           [Math.max(origin.lon, destination.lon), Math.max(origin.lat, destination.lat)],
         ],
-        { padding: fitPadding(), duration: 600, maxZoom: 9 },
+        { padding: fitPadding(map), duration: 600, maxZoom: 9 },
       );
     }
-  }, [origin, destination, ready, routes.length]);
+  }, [origin, destination, ready]);
 
   // ---- fit to new routes ------------------------------------------------
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready || !routes.length) return;
     const b = bounds(routes);
-    map.fitBounds(b, { padding: fitPadding(), duration: 900, maxZoom: 10 });
+    map.fitBounds(b, { padding: fitPadding(map), duration: 900, maxZoom: 10 });
   }, [routes, ready]);
 
   // ---- route lines, coloured by checkpoint risk ------------------------
@@ -277,7 +292,7 @@ export function MapView() {
       for (const seg of riskSegments(r, cps)) {
         features.push({
           type: "Feature",
-          properties: { route: r.id, level: seg.level ?? "none", selected: r.id === selectedId ? 1 : 0, hover: r.id === hoverRouteId ? 1 : 0 },
+          properties: { route: r.id, level: seg.level ?? "none", selected: r.id === selectedId ? 1 : 0 },
           geometry: { type: "LineString", coordinates: seg.coords },
         });
       }
@@ -295,7 +310,16 @@ export function MapView() {
       })),
     });
 
-  }, [routes, intervals, selectedId, interval, hoverRouteId, ready]);
+  }, [routes, intervals, selectedId, interval, ready]);
+
+  // ---- hovered alternate (card or line): paint-only, no data rebuild -----
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !map.getLayer("route-alt")) return;
+    const isHover: maplibregl.ExpressionSpecification = ["==", ["get", "route"], hoverRouteId ?? ""];
+    map.setPaintProperty("route-alt", "line-opacity", ["case", isHover, 0.95, 0.55]);
+    map.setPaintProperty("route-alt", "line-width", ["interpolate", ["linear"], ["zoom"], 4, ["case", isHover, 3.5, 2.2], 10, ["case", isHover, 6, 4]]);
+  }, [hoverRouteId, ready]);
 
   // ---- route chips + HOS stop markers (only when routes/selection change) --
   useEffect(() => {
@@ -331,7 +355,7 @@ export function MapView() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready || !focus) return;
-    map.flyTo({ center: [focus.lon, focus.lat], zoom: Math.max(map.getZoom(), 7.5), duration: 900, essential: true });
+    map.flyTo({ center: [focus.lon, focus.lat], zoom: Math.max(map.getZoom(), 7.5), duration: 900 });
   }, [focus, ready]);
 
   // ---- heatmap source (rebuilt per plan) --------------------------------
@@ -380,7 +404,11 @@ export function MapView() {
     const map = mapRef.current;
     if (!map || !ready) return;
     const h = heatOf.current;
-    if (h && heatCanvas.current && heatSmall.current && heatBuffer.current && map.getSource("heat")) {
+    if (h && map.getLayer("heat")) {
+      const vis = showHeatmap ? "visible" : "none";
+      if (map.getLayoutProperty("heat", "visibility") !== vis) map.setLayoutProperty("heat", "visibility", vis);
+    }
+    if (showHeatmap && h && heatCanvas.current && heatSmall.current && heatBuffer.current && map.getSource("heat")) {
       paintHeatmap(h, layer, hour, heatBuffer.current.data);
       heatSmall.current.getContext("2d")!.putImageData(heatBuffer.current, 0, 0);
       const big = heatCanvas.current;
@@ -393,8 +421,6 @@ export function MapView() {
       src.play();
       map.triggerRepaint();
       if (!playing) map.once("render", () => src.pause());
-      const vis = showHeatmap ? "visible" : "none";
-      if (map.getLayoutProperty("heat", "visibility") !== vis) map.setLayoutProperty("heat", "visibility", vis);
     }
     const secs = hour * 3600;
     const seen = new Set<string>();
