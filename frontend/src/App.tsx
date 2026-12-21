@@ -178,7 +178,7 @@ export default function App() {
             </svg>
             <div>
               <h1 className="text-[15px] font-semibold leading-tight text-slate-50">Weather-Aware Truck Routing</h1>
-              <p className="text-[11px] leading-tight text-slate-400">Safest route by forecast at every ETA, load & time</p>
+              <p className="text-[11px] leading-tight text-slate-400">Safest route by forecast at every ETA</p>
             </div>
           </div>
           <ShareButton />

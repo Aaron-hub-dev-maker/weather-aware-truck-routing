@@ -53,6 +53,24 @@ function MilesByLevel({ risk }: { risk: RouteRisk }) {
   );
 }
 
+function fastestOf(routes: RouteDTO[], id: string): number {
+  return routes.find((x) => x.id === id)?.travel_s ?? 0;
+}
+
+/** One readable sentence explaining why a route lost to the recommendation. */
+export function notChosen(recId: string, reason: { criterion: string; text: string }, slowerBy: number): string {
+  switch (reason.criterion) {
+    case "travel_time":
+      return `just as safe, but ${duration(Math.abs(slowerBy))} slower than Route ${recId}.`;
+    case "no_travel_miles":
+      return `Route ${recId} ${reason.text}.`;
+    case "tie":
+      return `identical to Route ${recId} on every criterion.`;
+    default:
+      return `Route ${recId} has ${reason.text}.`;
+  }
+}
+
 export function IntervalToggle() {
   const interval = useStore((s) => s.interval);
   const setInterval = useStore((s) => s.setInterval);
@@ -129,7 +147,7 @@ export function RouteCards() {
               <span className="shrink-0 text-slate-400">Arrive {shortClock(r.arrival)}</span>
             </div>
             {!isRec && reason && (
-              <div className="mt-1 text-left text-[11px] text-slate-500">Not chosen: Route {rec!.recommended_id} has {reason.text.replace(/^as safe as/, "the same risk as")}</div>
+              <div className="mt-1 text-left text-[11px] text-slate-500">Not chosen: {notChosen(rec!.recommended_id, reason, r.travel_s - fastestOf(plan.routes, rec!.recommended_id))}</div>
             )}
             {r.generated && <div className="mt-1 text-left text-[10px] uppercase tracking-wide text-slate-500">alternate corridor via waypoint</div>}
           </button>

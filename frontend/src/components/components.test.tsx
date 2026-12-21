@@ -186,3 +186,12 @@ describe("TimeScrubber", () => {
     expect(useStore.getState().showHeatmap).toBe(false);
   });
 });
+
+describe("notChosen sentences", () => {
+  it("reads naturally for every criterion", async () => {
+    const { notChosen } = await import("./Results");
+    expect(notChosen("B", { criterion: "travel_time", text: "" }, 3600 * 12 + 45 * 60)).toBe("just as safe, but 12h 45m slower than Route B.");
+    expect(notChosen("B", { criterion: "no_travel_miles", text: "avoids No Travel conditions (0 mi vs 4 mi on Route A)" }, 0)).toMatch(/^Route B avoids/);
+    expect(notChosen("B", { criterion: "severe_miles", text: "fewer Severe miles than Route A (0 vs 34)" }, 0)).toBe("Route B has fewer Severe miles than Route A (0 vs 34).");
+  });
+});
