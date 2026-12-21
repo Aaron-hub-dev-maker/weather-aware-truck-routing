@@ -223,3 +223,10 @@ def test_long_trip_respects_forecast_location_budget():
     step = choose_snap(pts)
     assert len({snap(p, step) for p in pts}) <= CHECKPOINT_BUDGET
     assert choose_snap(pts[:50]) == 0.05
+
+
+def test_headline_explains_choice_against_fastest_route(upstream):
+    d = post(Client(), body()).json()
+    rec = d["analysis"]["intervals"]["25"]["recommendation"]
+    fastest = d["routes"]["routes"][0]["id"]
+    assert f"Route {fastest}" in rec["headline"] and "more on the road" in rec["headline"]

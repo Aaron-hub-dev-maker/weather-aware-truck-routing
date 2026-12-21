@@ -373,7 +373,15 @@ def serialize_recommendation(rec: Recommendation, cands: dict[str, Candidate]) -
         if any(r["criterion"] != "travel_time" for r in reasons):
             headline = f"All routes are drivable — Route {best.route_id} has the lowest weather risk."
     elif reasons:
-        headline = f"Route {best.route_id}: {reasons[0]['text']}."
+        # Explain the choice against the *fastest* route — the one a driver
+        # would take by default — and say what the safer choice costs.
+        fastest = min(cands.values(), key=lambda c: c.travel_s)
+        vs = next((r for r in reasons if r["other_id"] == fastest.route_id), reasons[0])
+        headline = f"Route {best.route_id}: {vs['text']}"
+        extra = best.travel_s - fastest.travel_s
+        if fastest.route_id != best.route_id and extra >= 60:
+            headline += f", for {_dur(extra)} more on the road"
+        headline += "."
     else:
         headline = f"Route {best.route_id} is the only route found."
     return {
