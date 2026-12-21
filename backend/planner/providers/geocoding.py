@@ -84,7 +84,8 @@ def _tomtom(http: httpx.Client, q: str, limit: int) -> list[dict]:
                 "limit": str(limit),
                 "typeahead": "true",
                 "countrySet": "US,CA,MX",
-                "idxSet": "Geo,PAD,Addr,POI",
+                # places and addresses; POIs (events, shops) are mostly noise for freight
+                "idxSet": "Geo,PAD,Addr,Str",
             },
             timeout=10,
         )

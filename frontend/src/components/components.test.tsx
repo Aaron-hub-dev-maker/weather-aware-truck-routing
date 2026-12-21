@@ -121,6 +121,19 @@ describe("PlaceInput", () => {
   });
 });
 
+describe("PlaceInput: Enter before results arrive", () => {
+  it("selects the top result once it loads", async () => {
+    let resolve!: (r: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise<Response>((r) => (resolve = r)));
+    const onChange = vi.fn();
+    render(<PlaceInput label="Origin" dot="origin" value={null} onChange={onChange} />);
+    await userEvent.type(screen.getByRole("combobox"), "Seattle{Enter}");
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    resolve(new Response(JSON.stringify({ results: [{ label: "Seattle, WA", lat: 47.6, lon: -122.3 }] })));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ label: "Seattle, WA", lat: 47.6, lon: -122.3 }));
+  });
+});
+
 describe("results", () => {
   it("shows the recommendation and ranks the recommended route first", async () => {
     await planWithFixture();

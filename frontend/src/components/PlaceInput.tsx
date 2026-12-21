@@ -21,6 +21,8 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const typed = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const pendingEnter = useRef(false); // Enter pressed before results arrived
 
   // reflect external changes (swap, shared link, presets)
   useEffect(() => {
@@ -42,7 +44,13 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
         const r = await geocode(q, ctrl.signal);
         setResults(r);
         setError(null);
-        setOpen(true);
+        if (pendingEnter.current && r.length) {
+          pendingEnter.current = false;
+          choose(r[0]);
+          return;
+        }
+        // only open if the user is still in this field
+        setOpen(document.activeElement === inputRef.current);
         setActive(r.length ? 0 : -1);
       } catch (e) {
         if ((e as Error).name !== "AbortError") setError("Search unavailable");
@@ -64,6 +72,11 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
   };
 
   const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && (!open || !results.length) && typed.current && text.trim().length >= 2) {
+      e.preventDefault();
+      pendingEnter.current = true; // pick the top result as soon as it arrives
+      return;
+    }
     if (!open || !results.length) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -87,6 +100,7 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
       </label>
       <input
         id={id}
+        ref={inputRef}
         className="field"
         role="combobox"
         aria-expanded={open}
@@ -99,12 +113,16 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
         value={text}
         onChange={(e) => {
           typed.current = true;
+          pendingEnter.current = false;
           setText(e.target.value);
           if (value) onChange(null);
         }}
         onKeyDown={onKey}
         onFocus={() => results.length && typed.current && setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onBlur={() => {
+          pendingEnter.current = false;
+          setTimeout(() => setOpen(false), 120);
+        }}
       />
       {loading && <span className="spinner absolute right-3 top-[34px]" aria-hidden />}
       {error && <p className="mt-1 text-xs text-red-300">{error}</p>}
