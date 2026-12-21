@@ -75,6 +75,7 @@ body,
   }
   .map-wrap {
     position: relative;
+    order: -1; /* map first, panel below */
     height: 64dvh;
   }
   .panel {
