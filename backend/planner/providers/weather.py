@@ -205,7 +205,7 @@ class OpenMeteoClient:
             try:
                 resp = self.http.get(self.base_url, params=params, timeout=20)
                 if resp.status_code == 429 or resp.status_code >= 500:
-                    last = "rate limited" if resp.status_code == 429 else f"HTTP {resp.status_code}"
+                    last = f"rate limited: {_reason(resp)}" if resp.status_code == 429 else f"HTTP {resp.status_code}"
                     retry_after = _retry_after(resp)
                 elif resp.status_code != 200:
                     raise ProviderError("weather", f"Open-Meteo rejected the request: {_reason(resp)}")
