@@ -230,3 +230,35 @@ def test_headline_explains_choice_against_fastest_route(upstream):
     rec = d["analysis"]["intervals"]["25"]["recommendation"]
     fastest = d["routes"]["routes"][0]["id"]
     assert f"Route {fastest}" in rec["headline"] and "more on the road" in rec["headline"]
+
+
+def test_advisor_suggests_waiting_out_a_moderate_stretch(mock_apis):
+    """Weather that clears after a few hours: the advisor must suggest the
+    later departure even when only Moderate miles are saved."""
+    mock_apis.get(url__startswith="https://router.project-osrm.org/").mock(
+        return_value=httpx.Response(200, json={"code": "Ok", "routes": [osrm_route(DEN, SLC)]})
+    )
+
+    def handler(request):
+        from urllib.parse import parse_qs, urlparse
+
+        qs = parse_qs(urlparse(str(request.url)).query)
+        lats = qs["latitude"][0].split(",")
+        start = datetime.fromisoformat(qs["start_hour"][0]).replace(tzinfo=UTC)
+        end = datetime.fromisoformat(qs["end_hour"][0]).replace(tzinfo=UTC)
+        hours = int((end - start).total_seconds() // 3600) + 1
+        clear_at = datetime.now(UTC) + timedelta(hours=8)
+        from .conftest import weather_payload
+
+        out = []
+        for la, lo in zip(lats, qs["longitude"][0].split(",")):
+            p = weather_payload(float(la), float(lo), hours)
+            p["hourly"]["wind_speed_10m"] = [28.0 if start + timedelta(hours=h) < clear_at else 5.0 for h in range(hours)]
+            out.append(p)
+        return httpx.Response(200, content=json.dumps(out if len(out) > 1 else out[0]))
+
+    mock_apis.get("https://api.open-meteo.com/v1/forecast").mock(side_effect=handler)
+    d = post(Client(), body(departure=datetime.now(UTC).isoformat())).json()
+    sug = d["advisor"]["suggestion"]
+    assert sug is not None and sug["shift_h"] >= 8
+    assert "Moderate" in sug["message"]

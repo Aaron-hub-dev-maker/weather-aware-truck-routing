@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 HEATMAP_HOURS = 48
 ADVISOR_MAX_SHIFT_H = 24
 ADVISOR_INTERVAL_MI = 25
+ADVISOR_MIN_AVG_GAIN = 0.03  # mile-weighted level; ~1 Moderate mile in 33
 DISPLAY_TOLERANCE_DEG = 0.0004  # ~40 m
 CHECKPOINT_BUDGET = 320  # distinct forecast locations per plan (plus ≤220 heatmap nodes)
 SNAP_STEPS = (0.05, 0.1, 0.15, 0.2, 0.3)
@@ -208,6 +209,8 @@ def departure_advisor(plans: list[RoutePlan], series: dict, req: PlanRequest, ke
                 "no_travel_mi": round(best.risk.miles(RiskLevel.NO_TRAVEL), 1),
                 "severe_mi": round(best.risk.miles(RiskLevel.SEVERE), 1),
                 "high_mi": round(best.risk.miles(RiskLevel.HIGH), 1),
+                "moderate_mi": round(best.risk.miles(RiskLevel.MODERATE), 1),
+                "travel_s": round(best.travel_s),
                 "avg_risk": round(best.risk.avg_risk, 2),
                 "max_level": best.risk.max_level.key,
             }
@@ -216,11 +219,14 @@ def departure_advisor(plans: list[RoutePlan], series: dict, req: PlanRequest, ke
     if options:
         now = options[0]
 
-        def k(o):
+        def k(o):  # the recommendation criteria, in order
             return (o["no_travel_mi"], o["severe_mi"], o["high_mi"], o["avg_risk"])
 
-        best = min(options, key=lambda o: (k(o)[:3], o["shift_h"]))
-        if best["shift_h"] > 0 and k(best)[:3] < k(now)[:3]:
+        best = min(options, key=lambda o: (k(o), o["shift_h"]))
+        better = k(best)[:3] < k(now)[:3] or (
+            k(best)[:3] == k(now)[:3] and now["avg_risk"] - best["avg_risk"] >= ADVISOR_MIN_AVG_GAIN
+        )
+        if best["shift_h"] > 0 and better:
             suggestion = {
                 "shift_h": best["shift_h"],
                 "departure": best["departure"],
@@ -232,12 +238,15 @@ def departure_advisor(plans: list[RoutePlan], series: dict, req: PlanRequest, ke
 
 def _advice_message(now: dict, best: dict) -> str:
     saved = []
-    for key, label in (("no_travel_mi", "No Travel"), ("severe_mi", "Severe"), ("high_mi", "High")):
+    for key, label in (("no_travel_mi", "No Travel"), ("severe_mi", "Severe"), ("high_mi", "High"), ("moderate_mi", "Moderate")):
         diff = now[key] - best[key]
-        if diff > 0.05:
+        if diff > 0.5:
             saved.append(f"{diff:.0f} mi of {label}")
-    what = ", ".join(saved) if saved else "some risk"
-    return f"Leaving {best['shift_h']} h later avoids {what} on Route {best['route_id']}."
+    what = ", ".join(saved[:2]) if saved else "some weather risk"
+    msg = f"Leaving {best['shift_h']} h later avoids {what}"
+    if best["route_id"] != now["route_id"]:
+        msg += f" (on Route {best['route_id']})"
+    return msg + "."
 
 
 # --------------------------------------------------------------------------- serialisation

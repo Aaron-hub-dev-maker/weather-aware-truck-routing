@@ -98,6 +98,8 @@ export interface AdvisorOption {
   no_travel_mi: number;
   severe_mi: number;
   high_mi: number;
+  moderate_mi: number;
+  travel_s: number;
   avg_risk: number;
   max_level: Level;
 }

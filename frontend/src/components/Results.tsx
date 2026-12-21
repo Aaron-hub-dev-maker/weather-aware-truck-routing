@@ -217,7 +217,7 @@ export function DepartureAdvisor() {
   const run = useStore((s) => s.run);
   const busy = useStore((s) => s.status === "loading");
   if (!advisor || advisor.options.length < 2) return null;
-  const score = (o: (typeof advisor.options)[number]) => o.no_travel_mi * 4 + o.severe_mi * 3 + o.high_mi * 2 + o.avg_risk * 10;
+  const score = (o: (typeof advisor.options)[number]) => o.no_travel_mi * 4 + o.severe_mi * 3 + o.high_mi * 2 + o.moderate_mi * 0.5;
   const maxScore = Math.max(1, ...advisor.options.map(score));
   const sug = advisor.suggestion;
   const replan = (iso: string) => {
