@@ -20,6 +20,9 @@ def _isolate(settings):
     settings.TOMTOM_API_KEY = ""
     settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": {"plan": "1000/min", "geocode": "1000/min"}}
     cache.clear()
+    from planner.providers import weather
+
+    weather._cooldown_until.clear()
     yield
     cache.clear()
 

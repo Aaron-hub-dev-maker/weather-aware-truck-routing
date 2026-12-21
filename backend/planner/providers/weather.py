@@ -131,10 +131,29 @@ def window_for(departure: datetime, hours_needed: float) -> tuple[datetime, int]
     return start, days * 24
 
 
+# Sources that hit their *daily* quota are skipped until this time (per process).
+_cooldown_until: dict[str, float] = {}
+DAILY_COOLDOWN_S = 60 * 60
+
+
 class OpenMeteoClient:
-    def __init__(self, http: httpx.Client, base_url: str = "https://api.open-meteo.com/v1/forecast", api_key: str = ""):
+    """Open-Meteo client with ordered failover between equivalent sources.
+
+    Free hosts share egress IPs and Open-Meteo's free quota is per IP, so the
+    API may be exhausted by unrelated tenants. ``base_urls`` lists the direct
+    endpoint first and, optionally, a relay with a different egress (see
+    ``frontend/api/forecast.ts``); a source that reports its daily limit is
+    skipped for an hour.
+    """
+
+    def __init__(
+        self,
+        http: httpx.Client,
+        base_url: str | list[str] = "https://api.open-meteo.com/v1/forecast",
+        api_key: str = "",
+    ):
         self.http = http
-        self.base_url = base_url
+        self.base_urls = [base_url] if isinstance(base_url, str) else [u for u in base_url if u]
         self.api_key = api_key
 
     @staticmethod
@@ -199,22 +218,32 @@ class OpenMeteoClient:
         return [parse_location(p, start, hours) for p in payloads]
 
     def _get(self, params: dict) -> dict | list:
+        now = time.monotonic()
+        sources = [u for u in self.base_urls if _cooldown_until.get(u, 0) <= now] or self.base_urls
         last: str = ""
-        for attempt in range(ATTEMPTS):
-            retry_after: float | None = None
-            try:
-                resp = self.http.get(self.base_url, params=params, timeout=20)
-                if resp.status_code == 429 or resp.status_code >= 500:
-                    last = f"rate limited: {_reason(resp)}" if resp.status_code == 429 else f"HTTP {resp.status_code}"
-                    retry_after = _retry_after(resp)
-                elif resp.status_code != 200:
-                    raise ProviderError("weather", f"Open-Meteo rejected the request: {_reason(resp)}")
-                else:
-                    return resp.json()
-            except httpx.HTTPError as exc:
-                last = str(exc) or exc.__class__.__name__
-            if attempt < ATTEMPTS - 1:
-                _backoff(attempt, retry_after)
+        for base in sources:
+            for attempt in range(ATTEMPTS):
+                retry_after: float | None = None
+                try:
+                    resp = self.http.get(base, params=params, timeout=20)
+                    if resp.status_code == 429:
+                        reason = _reason(resp)
+                        last = f"rate limited: {reason}"
+                        if "daily" in reason.lower():
+                            _cooldown_until[base] = time.monotonic() + DAILY_COOLDOWN_S
+                            log.warning("weather source %s hit its daily quota; failing over", base)
+                            break  # retrying today is pointless: next source
+                        retry_after = _retry_after(resp)
+                    elif resp.status_code >= 500:
+                        last = f"HTTP {resp.status_code}"
+                    elif resp.status_code != 200:
+                        raise ProviderError("weather", f"Open-Meteo rejected the request: {_reason(resp)}")
+                    else:
+                        return resp.json()
+                except httpx.HTTPError as exc:
+                    last = str(exc) or exc.__class__.__name__
+                if attempt < ATTEMPTS - 1:
+                    _backoff(attempt, retry_after)
         raise ProviderError("weather", f"Weather service unavailable ({last}). Please try again in a minute.")
 
 

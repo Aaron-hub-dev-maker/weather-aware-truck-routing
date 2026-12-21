@@ -90,6 +90,9 @@ REST_FRAMEWORK = {
 TOMTOM_API_KEY = os.environ.get("TOMTOM_API_KEY", "").strip()
 OSRM_BASE_URL = os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org")
 OPEN_METEO_URL = os.environ.get("OPEN_METEO_URL", "https://api.open-meteo.com/v1/forecast")
+# Optional relay with a different egress IP, tried when the direct source is
+# rate limited (free quota is per IP and shared hosts share IPs).
+OPEN_METEO_FALLBACK_URL = os.environ.get("OPEN_METEO_FALLBACK_URL", "").strip()
 OPEN_METEO_API_KEY = os.environ.get("OPEN_METEO_API_KEY", "").strip()
 
 STATIC_URL = "static/"

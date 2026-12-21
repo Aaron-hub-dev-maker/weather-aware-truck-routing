@@ -257,3 +257,20 @@ def test_short_trips_still_get_distinct_alternatives():
     vias = via_candidates(base, a, b)
     mid = base.point_at(base.distance_m / 2)
     assert min(haversine_m(mid, v) for v in vias[:4]) >= MIN_VIA_OFFSET_M * 0.99
+
+
+def test_daily_quota_fails_over_to_relay_and_remembers(mock_apis, monkeypatch):
+    monkeypatch.setattr("planner.providers.weather._backoff", lambda *a: None)
+    direct = mock_apis.get("https://api.open-meteo.com/v1/forecast").mock(
+        return_value=httpx.Response(429, json={"error": True, "reason": "Daily API request limit exceeded."})
+    )
+    relay = mock_apis.get("https://relay.example/api/forecast").mock(
+        side_effect=make_weather_handler(lambda la, lo: {"wind": 30})
+    )
+    client = OpenMeteoClient(httpx.Client(), ["https://api.open-meteo.com/v1/forecast", "https://relay.example/api/forecast"])
+    start, hours = window_for(DEP, 24)
+    out = client.fetch([(39.0, -105.0)], start, hours)
+    assert out[(39.0, -105.0)].wind[0] == 30
+    assert direct.call_count == 1 and relay.call_count == 1  # no pointless retries of a daily limit
+    client.fetch([(41.0, -105.0)], start, hours)
+    assert direct.call_count == 1 and relay.call_count == 2  # exhausted source skipped next time

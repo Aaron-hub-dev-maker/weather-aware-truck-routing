@@ -27,3 +27,5 @@ services:
         value: ^https://weather-aware-truck-routing(-[a-z0-9-]+)?\.vercel\.app$
       - key: TOMTOM_API_KEY
         sync: false
+      - key: OPEN_METEO_FALLBACK_URL
+        value: https://weather-aware-truck-routing-orpin.vercel.app/api/forecast

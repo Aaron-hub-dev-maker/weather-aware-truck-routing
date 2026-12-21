@@ -32,7 +32,9 @@ def http_client() -> httpx.Client:
 
 
 def weather_client() -> OpenMeteoClient:
-    return OpenMeteoClient(http_client(), settings.OPEN_METEO_URL, settings.OPEN_METEO_API_KEY)
+    return OpenMeteoClient(
+        http_client(), [settings.OPEN_METEO_URL, settings.OPEN_METEO_FALLBACK_URL], settings.OPEN_METEO_API_KEY
+    )
 
 
 class NdjsonRenderer(BaseRenderer):
