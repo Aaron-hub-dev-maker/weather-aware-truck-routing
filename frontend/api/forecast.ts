@@ -9,7 +9,7 @@
  * It is deliberately not an open proxy: only the forecast endpoint, only a
  * whitelist of parameters, at most 100 locations per request.
  */
-import { buildUpstreamUrl } from "./_forecast";
+import { buildUpstreamUrl } from "./_forecast.js";
 
 export async function GET(request: Request): Promise<Response> {
   const built = buildUpstreamUrl(new URL(request.url).searchParams);
