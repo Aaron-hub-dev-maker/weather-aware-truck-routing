@@ -392,7 +392,8 @@ export function MapView() {
       src.play();
       map.triggerRepaint();
       if (!playing) map.once("render", () => src.pause());
-      map.setLayoutProperty("heat", "visibility", showHeatmap ? "visible" : "none");
+      const vis = showHeatmap ? "visible" : "none";
+      if (map.getLayoutProperty("heat", "visibility") !== vis) map.setLayoutProperty("heat", "visibility", vis);
     }
     const secs = hour * 3600;
     const seen = new Set<string>();

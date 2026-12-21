@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { selectedCheckpoints, useStore } from "../store";
 import { LEVEL_COLOR, LEVEL_LABEL, LEVEL_RANK } from "../lib/palette";
 import { clock, duration, miles, shortClock, weatherText } from "../lib/format";
@@ -244,7 +245,19 @@ export function DepartureAdvisor() {
 }
 
 export function CheckpointList() {
-  const s = useStore();
+  // Not subscribed to the forecast hour: the table must not re-render on every scrubber frame.
+  const s = useStore(
+    useShallow((st) => ({
+      plan: st.plan,
+      selectedId: st.selectedId,
+      interval: st.interval,
+      hoverCp: st.hoverCp,
+      setHoverCp: st.setHoverCp,
+      focusOn: st.focusOn,
+      setHour: st.setHour,
+      setPlaying: st.setPlaying,
+    })),
+  );
   const cps = selectedCheckpoints(s);
   const route = s.plan.routes.find((r) => r.id === s.selectedId);
   const risk = s.selectedId ? s.plan.intervals?.[String(s.interval)]?.routes[s.selectedId] : undefined;

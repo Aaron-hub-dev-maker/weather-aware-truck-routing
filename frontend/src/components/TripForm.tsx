@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import { useStore } from "../store";
 import { PlaceInput } from "./PlaceInput";
 import { lb, toLocalInput, tzName } from "../lib/format";
@@ -29,7 +30,24 @@ export const DEMO_TRIPS: { label: string; origin: Place; destination: Place }[] 
 ];
 
 export function TripForm() {
-  const s = useStore();
+  const s = useStore(
+    useShallow((st) => ({
+      origin: st.origin,
+      destination: st.destination,
+      departure: st.departure,
+      loadLb: st.loadLb,
+      hos: st.hos,
+      status: st.status,
+      setOrigin: st.setOrigin,
+      setDestination: st.setDestination,
+      swap: st.swap,
+      setDeparture: st.setDeparture,
+      setLoad: st.setLoad,
+      setHos: st.setHos,
+      run: st.run,
+      cancel: st.cancel,
+    })),
+  );
   const busy = s.status === "loading";
   const now = toLocalInput(new Date(Date.now() - 30 * 60 * 1000));
   const max = toLocalInput(new Date(Date.now() + 7 * 24 * 3600 * 1000 - 60_000));

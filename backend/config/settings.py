@@ -52,7 +52,9 @@ TEMPLATES: list = []
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-CACHE_BACKEND = os.environ.get("CACHE_BACKEND", "file" if DEBUG else "locmem")
+# locmem by default everywhere: Django's file cache races on Windows when
+# several threads expire entries at once. "file" remains available via env.
+CACHE_BACKEND = os.environ.get("CACHE_BACKEND", "locmem")
 if CACHE_BACKEND == "file":
     CACHES = {
         "default": {
