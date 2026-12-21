@@ -1,0 +1,36 @@
+# --- Private: never pushed ---
+_private/
+*.pdf
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.sqlite3
+.pytest_cache/
+.coverage
+htmlcov/
+staticfiles/
+
+# Node
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+.vercel/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local caches
+.cache/
+.ruff_cache/
+

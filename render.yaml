@@ -1,0 +1,29 @@
+# Render Blueprint — Django API
+services:
+  - type: web
+    name: weather-truck-routing-api
+    runtime: python
+    plan: free
+    region: oregon
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    # One process (so the in-memory forecast cache is shared) with threads for
+    # the parallel upstream calls and concurrent streaming responses.
+    startCommand: gunicorn config.wsgi:application --worker-class gthread --workers 1 --threads 16 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.4
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: CACHE_BACKEND
+        value: locmem
+      - key: CORS_ALLOWED_ORIGINS
+        value: http://localhost:5173
+      - key: CORS_ALLOWED_ORIGIN_REGEXES
+        value: ^https://weather-aware-truck-routing(-[a-z0-9-]+)?\.vercel\.app$
+      - key: TOMTOM_API_KEY
+        sync: false
