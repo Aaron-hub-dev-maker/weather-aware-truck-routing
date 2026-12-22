@@ -11,7 +11,7 @@ weather heatmap along the corridor (0–48 h) shows *why*.
 | **Live app** | https://weather-aware-truck-routing-orpin.vercel.app |
 | **API** | https://weather-truck-routing-api-4z5a.onrender.com/api/health |
 | **Stack** | Django 5 + DRF · React 19 + TypeScript · MapLibre GL · TomTom Truck Routing · Open-Meteo |
-| **QA** | 125 backend + 54 frontend tests, 31 Playwright E2E scenarios, 3 test rounds, 2 audits — see [docs/QA-REPORT.md](docs/QA-REPORT.md) |
+| **QA** | 125 backend + 55 frontend tests, 31 Playwright E2E scenarios, 3 test rounds, 2 audits — see [docs/QA-REPORT.md](docs/QA-REPORT.md) |
 
 ![Seattle → Boise at T+5 h: three truck corridors coloured by forecast risk at each checkpoint's ETA, every truck's position at that hour, wind streaks drifting over shaded terrain, and the risk-over-time ribbon on the scrubber](docs/screenshot.png)
 
@@ -45,8 +45,8 @@ weather heatmap along the corridor (0–48 h) shows *why*.
   smoothing, so the 0–48 h slider animates at display refresh rate. Colour stops sit on the risk-table
   band edges, so a colour on the heatmap means the same thing as the matching checkpoint pill.
   Any measurable rain or snow shows as a clear blue or violet wash, even below the Moderate band. When
-  a layer has nothing at the scrubbed hour, the timeline says so and offers to jump to its heaviest
-  hour, or says none is forecast in the 48-hour window.
+  a layer has nothing, or only scattered specks, at the scrubbed hour, the timeline says so and offers
+  to jump to the hour with the most of it, or says none is forecast in the 48-hour window.
 - **See the truck move through the forecast.** Scrubbing time moves a marker for every route to where
   that truck would be at that moment, on top of the forecast for that moment. Positions follow
   *driving* time, so a truck parks exactly where and for as long as its HOS stop lasts. **Play** drives

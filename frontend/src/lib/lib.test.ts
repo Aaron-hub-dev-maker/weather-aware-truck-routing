@@ -355,7 +355,7 @@ describe("QA round", async () => {
 
 describe("rain and snow layers", async () => {
   const { RAMPS, rampColor } = await import("./palette");
-  const { TRACE, maxByHour, layerPresence } = await import("./heatmap");
+  const { TRACE, layerHours, layerPresence } = await import("./heatmap");
 
   it("draws any measurable rain or snow as a clearly visible wash", () => {
     // drizzle and flurries: at least ~35% alpha before the map's 0.85 layer opacity
@@ -374,16 +374,28 @@ describe("rain and snow layers", async () => {
     }
   });
 
-  it("knows when a layer is empty, and when it peaks", () => {
+  it("knows when a layer is empty or just specks, and when it covers most", () => {
     // 2 nodes × 4 hours of snow: nothing at hour 1, heaviest at hour 3
     const h = { hours: 4, nodes: [[0, 0], [0, 1]], snow: [0.1, 0, 0.3, 0.5, 0, 0, 0.2, 0.9], rain: [0, 0, 0, 0, 0.001, 0, 0, 0] } as never;
-    const snow = maxByHour(h, "snow");
-    expect(Array.from(snow).map((v) => +v.toFixed(2))).toEqual([0.1, 0, 0.3, 0.9]);
-    expect(layerPresence(snow, "snow", 0)).toEqual({ now: true, peak: { hour: 3, value: snow[3] } });
-    expect(layerPresence(snow, "snow", 1)?.now).toBe(false);
-    expect(layerPresence(snow, "snow", 1.5)?.now).toBe(true); // blending into hour 2's snow
-    expect(layerPresence(maxByHour(h, "rain"), "rain", 2)).toEqual({ now: false, peak: null }); // below a trace all window
+    const snow = layerHours(h, "snow");
+    expect(Array.from(snow.max).map((v) => +v.toFixed(2))).toEqual([0.1, 0, 0.3, 0.9]);
+    expect(Array.from(snow.wet)).toEqual([1, 0, 2, 2]);
+    expect(layerPresence(snow, "snow", 1)).toMatchObject({ state: "none", peak: { hour: 3 } }); // most coverage; a tie goes to the heavier hour
+    expect(layerPresence(snow, "snow", 1.5)?.state).not.toBe("none"); // blending into hour 2's snow
+    expect(layerPresence(layerHours(h, "rain"), "rain", 2)).toMatchObject({ state: "none", peak: null }); // below a trace all window
     expect(layerPresence(snow, "wind", 0)).toBeNull(); // wind and risk always draw
     expect(TRACE.rain).toBeLessThan(0.1); // well under the Moderate band
   });
+
+  it("calls a few specks scattered (Denver, NC: 2 wet points of 192 at T+0)", () => {
+    const N = 192;
+    const H = 20;
+    const rain = new Array(N * H).fill(0);
+    for (let n = 0; n < 2; n++) rain[n * H + 0] = 0.04; // T+0: two specks
+    for (let n = 0; n < 38; n++) rain[n * H + 15] = 0.3; // T+15: a fifth of the corridor
+    const stats = layerHours({ hours: H, nodes: Array.from({ length: N }, (_, i) => [0, i]), rain } as never, "rain");
+    expect(layerPresence(stats, "rain", 0)).toMatchObject({ state: "scattered", wet: 2, peak: { hour: 15 } });
+    expect(layerPresence(stats, "rain", 15)?.state).toBe("shown");
+  });
+
 });

@@ -218,21 +218,23 @@ test("map zoom buttons stay above the timeline dock and work", async ({ page, is
   await expect.poll(() => page.evaluate(() => (window as unknown as { __map: { getZoom(): number } }).__map.getZoom())).toBeGreaterThan(z0 + 0.5);
 });
 
-test("rain and snow say when there is nothing to draw, and jump to the heaviest hour", async ({ page }) => {
-  // the recording has no rain in 48 h, and snow at every hour except T+2
+test("rain and snow say when there is nothing, or only specks, to draw, and jump to the most", async ({ page }) => {
+  // the recording: no rain in 48 h; snow on 4 of 173 corridor points at T+0,
+  // none at T+2, and the most (23 points) at T+9
   await page.goto("/");
   await planDemo(page);
   const note = page.locator(".layer-note");
+  const slider = page.getByRole("slider", { name: /forecast hour/i });
   await page.getByRole("button", { name: "Rain", exact: true }).click();
   await expect(note).toContainText("No rain is forecast along the route in the next 48 hours");
   await page.getByRole("button", { name: "Snow", exact: true }).click();
-  await expect(note).toHaveCount(0); // snow at T+0: the map shows it
-  const slider = page.getByRole("slider", { name: /forecast hour/i });
+  await expect(note).toContainText("Only scattered snow at this hour (4 small patches");
+  await expect(note).toContainText(/Most snow: .* \(T\+9 h\)/);
   await slider.fill("2");
-  await expect(note).toContainText("No snow along the route at this hour. Heaviest:");
+  await expect(note).toContainText("No snow along the route at this hour.");
   await note.getByRole("button", { name: "Show it" }).click();
-  await expect(note).toHaveCount(0);
-  expect(Number(await slider.inputValue())).not.toBe(2);
+  await expect(note).toHaveCount(0); // T+9: snow over a good part of the corridor, drawn on the map
+  expect(Number(await slider.inputValue())).toBe(9);
   await page.getByRole("button", { name: "Off", exact: true }).click();
   await expect(note).toHaveCount(0); // no note with the heatmap off
 });

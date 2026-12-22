@@ -5,7 +5,7 @@ import { clock } from "../lib/format";
 import { nightSpans } from "../lib/sun";
 import { arrivalHour, playEnd, playStep } from "../lib/playback";
 import { rulerTicks, viewSpan, type Zoom } from "../lib/timeline";
-import { layerPresence, maxByHour } from "../lib/heatmap";
+import { layerHours, layerPresence } from "../lib/heatmap";
 import { RiskRibbon } from "./RiskRibbon";
 import type { HeatLayer } from "../lib/types";
 
@@ -121,7 +121,7 @@ export function TimeScrubber() {
   const ramp = RAMPS[layer];
   // Rain and snow can be absent at an hour, or for the whole window: say so,
   // rather than leave a layer that seems to do nothing
-  const byHour = useMemo(() => (heatmap && (layer === "rain" || layer === "snow") ? maxByHour(heatmap, layer) : null), [heatmap, layer]);
+  const byHour = useMemo(() => (heatmap && (layer === "rain" || layer === "snow") ? layerHours(heatmap, layer) : null), [heatmap, layer]);
   const presence = byHour && show ? layerPresence(byHour, layer, hour) : null;
   const layerName = layer === "rain" ? "rain" : "snow";
   // a trip longer than the forecast: say so, rather than stopping silently
@@ -240,26 +240,33 @@ export function TimeScrubber() {
         </div>
         <span className="ramp-unit">{ramp.unit}</span>
       </div>
-      {presence && !presence.now && (
+      {presence && presence.state !== "shown" && (
         <p className="dock-note layer-note" role="status">
-          {presence.peak && start ? (
-            <>
-              No {layerName} along the route at this hour. Heaviest: {presence.peak.value.toFixed(2)} in/hr, {clock(new Date(start.getTime() + presence.peak.hour * 3_600_000))} (T+
-              {presence.peak.hour} h).{" "}
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => {
-                  setPlaying(false);
-                  if (presence.peak!.hour > span) setZoom("full");
-                  setHour(presence.peak!.hour);
-                }}
-              >
-                Show it
-              </button>
-            </>
-          ) : (
+          {!presence.peak ? (
             <>No {layerName} is forecast along the route in the next {max} hours.</>
+          ) : (
+            <>
+              {presence.state === "none"
+                ? `No ${layerName} along the route at this hour.`
+                : `Only scattered ${layerName} at this hour (${presence.wet} small ${presence.wet === 1 ? "patch" : "patches"}, up to ${presence.value.toFixed(2)} in/hr).`}{" "}
+              {start && Math.abs(presence.peak.hour - hour) >= 0.5 && (
+                <>
+                  Most {layerName}: {clock(new Date(start.getTime() + presence.peak.hour * 3_600_000))} (T+{presence.peak.hour} h), up to{" "}
+                  {presence.peak.value.toFixed(2)} in/hr.{" "}
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => {
+                      setPlaying(false);
+                      if (presence.peak!.hour > span) setZoom("full");
+                      setHour(presence.peak!.hour);
+                    }}
+                  >
+                    Show it
+                  </button>
+                </>
+              )}
+            </>
           )}
         </p>
       )}

@@ -55,38 +55,60 @@ export function sampleNearest(h: Heatmap, layer: HeatLayer, hour: number, nodeIn
 /** Smallest amount a layer counts as "there" (in/hr): drizzle, flurries. */
 export const TRACE: Partial<Record<HeatLayer, number>> = { rain: 0.005, snow: 0.02 };
 
-/** Highest value over the whole corridor at each forecast hour. */
-export function maxByHour(h: Heatmap, layer: HeatLayer): Float32Array {
+/** Per forecast hour: the highest value anywhere in the corridor, and how
+ * many lattice points are at least a trace ("wet"). */
+export interface LayerHours {
+  max: Float32Array;
+  wet: Uint16Array;
+  nodes: number;
+}
+
+export function layerHours(h: Heatmap, layer: HeatLayer): LayerHours {
   const H = h.hours;
-  const out = new Float32Array(H);
+  const max = new Float32Array(H);
+  const wet = new Uint16Array(H);
+  const trace = TRACE[layer] ?? Infinity;
   const values = h[layer];
   for (let n = 0; n < h.nodes.length; n++)
     for (let t = 0; t < H; t++) {
       const v = values[n * H + t];
-      if (v > out[t]) out[t] = v;
+      if (v > max[t]) max[t] = v;
+      if (v >= trace) wet[t]++;
     }
-  return out;
+  return { max, wet, nodes: h.nodes.length };
 }
 
+/** Under this share of the corridor, precipitation is a few specks: there,
+ * but easy to miss on the map. */
+export const SCATTERED = 0.04;
+
 /**
- * Whether a precipitation layer has anything to draw at ``hour`` and, if
- * not, when it peaks. ``null`` for layers that always show something (risk,
- * wind). ``peak`` is null when the whole window stays below a trace.
+ * What a precipitation layer shows at ``hour``: "none", a few "scattered"
+ * specks, or "shown"; and the hour with the most coverage (with its heaviest
+ * value) to jump to. ``null`` for layers that always draw (risk, wind);
+ * ``peak`` is null when the whole window stays below a trace.
  */
 export function layerPresence(
-  byHour: Float32Array,
+  stats: LayerHours,
   layer: HeatLayer,
   hour: number,
-): { now: boolean; peak: { hour: number; value: number } | null } | null {
-  const trace = TRACE[layer];
-  if (trace == null || !byHour.length) return null;
-  const a = byHour[Math.max(0, Math.min(byHour.length - 1, Math.floor(hour)))];
-  const b = byHour[Math.max(0, Math.min(byHour.length - 1, Math.ceil(hour)))];
+): { state: "none" | "scattered" | "shown"; wet: number; value: number; peak: { hour: number; value: number } | null } | null {
+  if (TRACE[layer] == null || !stats.wet.length) return null;
+  const last = stats.wet.length - 1;
+  const lo = Math.max(0, Math.min(last, Math.floor(hour)));
+  const hi = Math.max(0, Math.min(last, Math.ceil(hour)));
+  const wet = Math.max(stats.wet[lo], stats.wet[hi]);
+  const value = Math.max(stats.max[lo], stats.max[hi]);
   let peak: { hour: number; value: number } | null = null;
-  byHour.forEach((v, t) => {
-    if (v >= trace && (!peak || v > peak.value)) peak = { hour: t, value: v };
+  let best = 0;
+  stats.wet.forEach((w, t) => {
+    if (w > best || (w === best && w > 0 && peak && stats.max[t] > peak.value)) {
+      best = w;
+      peak = { hour: t, value: stats.max[t] };
+    }
   });
-  return { now: Math.max(a, b) >= trace, peak };
+  const state = wet === 0 ? "none" : wet < Math.max(3, stats.nodes * SCATTERED) ? "scattered" : "shown";
+  return { state, wet, value, peak };
 }
 
 /** Highest value anywhere in the corridor across all hours (legend hint). */

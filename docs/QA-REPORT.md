@@ -10,7 +10,7 @@ found before moving on. Every bug listed below has a regression test.
 | Backend: domain logic (risk table, load rules, HOS, sampling, scoring, corridor) | pytest | ✅ |
 | Backend: providers (TomTom, OSRM, Open-Meteo, Photon/TomTom search) with mocked HTTP | pytest + respx | ✅ |
 | Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **120 tests** |
-| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **54 tests** |
+| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **55 tests** |
 | End-to-end on the production build, desktop + mobile | Playwright | ✅ **31 scenarios** |
 | Live production (Vercel + Render, real APIs) | scripted + manual | ✅ |
 | Lint / types / build / dependency audit | ruff, tsc, vite, `npm audit` (0 vulnerabilities) | ✅ CI on every push |
@@ -314,7 +314,11 @@ Fixed:
 - When a layer is empty at the scrubbed hour, the dock says so, names the heaviest hour, and a "Show it" button jumps there.
 - When a layer is empty for the whole window, the dock says none is forecast.
 
-An E2E test on the recorded plan covers both notes and the jump. The recording has no rain, and snow at every hour except T+2.
+Follow-up: on Denver, NC → Salt Lake City the Rain layer still looked empty with no note. At T+0 only 2 of 192 corridor points had any rain (two specks over Lake Michigan by Route C), and that was enough to hide the note. Now:
+- Under 4% of the corridor counts as "Only scattered rain at this hour (2 small patches…)".
+- "Show it" jumps to the hour with the most rain *coverage*: T+15 h on that trip, with rain on 38 points.
+
+An E2E test on the recorded plan covers the "none in 48 h", "scattered" and "none at this hour" notes and the jump. The recording has no rain, and snow at every hour except T+2.
 
 ## Known limits
 
