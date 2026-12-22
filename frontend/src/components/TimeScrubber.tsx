@@ -3,6 +3,7 @@ import { useStore } from "../store";
 import { RAMPS, rampCss } from "../lib/palette";
 import { clock } from "../lib/format";
 import { nightSpans } from "../lib/sun";
+import { playEnd, playSpeed } from "../lib/playback";
 import { RiskRibbon } from "./RiskRibbon";
 import type { HeatLayer } from "../lib/types";
 
@@ -18,7 +19,6 @@ const LAYERS: { id: HeatLayer; label: string }[] = [
   { id: "rain", label: "Rain" },
   { id: "snow", label: "Snow" },
 ];
-const HOURS_PER_SECOND = 4; // playback speed
 
 /** Hour ruler with shaded night bands for the corridor's midpoint. */
 const Ruler = memo(function Ruler({ start, maxHour, lat, lon }: { start: Date; maxHour: number; lat: number; lon: number }) {
@@ -43,8 +43,11 @@ const Ruler = memo(function Ruler({ start, maxHour, lat, lon }: { start: Date; m
   );
 });
 
-/** 0–48 h forecast timeline. Playback runs on requestAnimationFrame with
- * fractional hours, so the heatmap blends smoothly between forecast hours. */
+/** 0–48 h forecast timeline. Play drives the selected route's trip, from
+ * departure to arrival in about 12 s: the truck, the clock and the forecast
+ * share one clock (hours after departure). Playback runs on
+ * requestAnimationFrame with fractional hours, so the heatmap blends smoothly
+ * between forecast hours. Dragging the slider reaches the rest of the window. */
 export function TimeScrubber() {
   const heatmap = useStore((s) => s.plan.heatmap);
   const heatmapNote = useStore((s) => s.plan.heatmapNote);
@@ -60,27 +63,35 @@ export function TimeScrubber() {
   const setShow = useStore((s) => s.setShowHeatmap);
   const raf = useRef<number | null>(null);
   const max = heatmap ? heatmap.hours - 1 : 48;
+  const trip = routes.find((r) => r.id === selectedId) ?? routes[0];
+  const end = playEnd(trip, max);
 
   useEffect(() => {
     if (!playing) return;
+    const speed = playSpeed(end);
     let last = performance.now();
     const tick = (now: number) => {
-      const dt = (now - last) / 1000;
+      // a background tab pauses rAF: cap the step so coming back doesn't jump
+      const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      const next = useStore.getState().hour + dt * HOURS_PER_SECOND;
-      if (next >= max) {
-        setHour(max);
-        setPlaying(false);
+      const cur = useStore.getState().hour;
+      if (cur >= end) {
+        setPlaying(false); // e.g. a route that arrives earlier was selected
         return;
       }
+      const next = Math.min(end, cur + dt * speed);
       setHour(next);
+      if (next >= end) {
+        setPlaying(false); // the truck has arrived
+        return;
+      }
       raf.current = requestAnimationFrame(tick);
     };
     raf.current = requestAnimationFrame(tick);
     return () => {
       if (raf.current) cancelAnimationFrame(raf.current);
     };
-  }, [playing, max, setHour, setPlaying]);
+  }, [playing, end, setHour, setPlaying]);
 
   const start = useMemo(() => (heatmap ? new Date(heatmap.start) : routes[0] ? new Date(routes[0].departure) : null), [heatmap, routes]);
   const at = start ? new Date(start.getTime() + hour * 3600_000) : null;
@@ -98,10 +109,11 @@ export function TimeScrubber() {
           className="play"
           disabled={!heatmap}
           onClick={() => {
-            if (!playing && hour >= max) setHour(0);
+            if (!playing && hour >= end - 1e-6) setHour(0); // trip over: drive it again
             setPlaying(!playing);
           }}
           aria-label={playing ? "Pause forecast animation" : "Play forecast animation"}
+          title={trip ? `Play Route ${trip.id}'s trip, departure to arrival` : undefined}
         >
           <svg viewBox="0 0 24 24" aria-hidden>
             {playing ? <path d="M8 5v14M16 5v14" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /> : <path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor" />}

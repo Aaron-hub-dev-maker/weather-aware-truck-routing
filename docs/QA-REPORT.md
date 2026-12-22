@@ -10,7 +10,7 @@ found before moving on. Every bug listed below has a regression test.
 | Backend: domain logic (risk table, load rules, HOS, sampling, scoring, corridor) | pytest | ✅ |
 | Backend: providers (TomTom, OSRM, Open-Meteo, Photon/TomTom search) with mocked HTTP | pytest + respx | ✅ |
 | Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **120 tests** |
-| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **40 tests** |
+| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **43 tests** |
 | End-to-end on the production build, desktop + mobile | Playwright | ✅ **19 scenarios** |
 | Live production (Vercel + Render, real APIs) | scripted + manual | ✅ |
 | Lint / types / build / dependency audit | ruff, tsc, vite, `npm audit` (0 vulnerabilities) | ✅ CI on every push |
@@ -178,6 +178,31 @@ On production:
 - Vercel serves the new build, with the same asset hashes as the local build.
 - A walkthrough on desktop and mobile showed zero console errors.
 - The README screenshot was retaken from the live site.
+
+## Playback sync fix
+
+User report: pressing Play sent the truck to the destination almost at once while the timer kept
+running, so the truck and the timer looked out of step. The truck, the clock and the heatmap already
+counted hours from the same moment (the departure), but two things made them look unsynced:
+- **Pacing.** Play ran the whole 48-hour window at 4 forecast hours per second, so a 9-hour trip was
+  over in about 2 seconds and the truck then sat at the destination for the remaining 10 seconds.
+  Play now drives the selected route's trip from departure to arrival in about 12 seconds, at a pace
+  set by the trip's length. It stops when that truck arrives, and pressing it again replays the trip.
+- **Rest stops.** Each stop's time had been spread across the stretch of road where it happens, so
+  the truck crept along during breaks instead of parking. On Denver → Chicago it moved about 12 miles
+  during a 10-hour rest. Positions now follow driving time, so the truck parks at the stop for exactly
+  its length.
+
+New tests cover the fix:
+- the truck parks for the whole break, at full speed before and after it
+- on the recorded plan, every truck is within a mile of each of its checkpoints at that checkpoint's
+  ETA (over 100 checks)
+- playback stops at arrival and keeps a watchable pace
+- the E2E scrubber test checks that Play stops itself when the truck arrives ("Arrived"), and that
+  pressing Play again replays the trip from departure
+
+A sampled playback of the 9-hour trip ran for 12 s with the clock and truck agreeing at every sample.
+The truck parked at mile 510 during its 30-minute break. Every suite was re-run and passed.
 
 ## Known limits
 

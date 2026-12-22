@@ -123,11 +123,24 @@ test("forecast scrubber: slider, play/pause, layers", async ({ page }) => {
     await page.getByRole("button", { name: l, exact: true }).click();
     await expect(page.getByRole("button", { name: l, exact: true })).toHaveAttribute("aria-pressed", "true");
   }
+
+  // Play drives the selected (recommended) route's trip and stops by itself
+  // when that truck arrives: clock, slider and truck end together.
+  const rec = routesEv.routes.find((r: { id: string }) => r.id === recommended);
+  const arrivalH = rec.vertex_times[rec.vertex_times.length - 1] / 3600;
+  await slider.fill(String(Math.floor(arrivalH * 4) / 4 - 0.5));
   await page.getByRole("button", { name: /play forecast/i }).click();
-  await page.waitForTimeout(600);
+  await expect(page.getByRole("button", { name: /play forecast/i })).toBeVisible({ timeout: 10_000 });
+  expect(Math.abs(Number(await slider.inputValue()) - arrivalH)).toBeLessThanOrEqual(0.25);
+  await expect(page.locator(".truck-marker.is-selected .t-callout")).toContainText("Arrived");
+
+  // the trip is over, so Play drives it again from departure
+  await page.getByRole("button", { name: /play forecast/i }).click();
+  await expect.poll(async () => Number(await slider.inputValue())).toBeLessThan(arrivalH / 2);
   await page.getByRole("button", { name: /pause forecast/i }).click();
   const v = Number(await slider.inputValue());
-  expect(v).toBeGreaterThan(24);
+  expect(v).toBeGreaterThan(0);
+  expect(v).toBeLessThan(arrivalH); // paused mid-trip
 });
 
 test("shared link restores and auto-plans the trip", async ({ page }) => {

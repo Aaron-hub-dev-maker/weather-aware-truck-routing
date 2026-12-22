@@ -28,6 +28,43 @@ function headingAt(g: [number, number][], i: number): number {
   return bearingDeg(a, b);
 }
 
+/** A route's clock, split into driving and parked time. ``vertex_times`` are
+ * wall-clock seconds and already include every HOS stop, so a stop sits
+ * inside one segment of the display line; interpolating that segment by wall
+ * time would make the truck creep along the road for the whole stop. Instead
+ * positions are interpolated by *driving* time, which stands still while the
+ * truck is parked. */
+interface Timeline {
+  stops: { start: number; end: number }[]; // wall-clock seconds after departure
+  drive: number[]; // driving seconds completed at each vertex
+}
+const timelines = new WeakMap<RouteDTO, Timeline>();
+
+function timelineOf(route: RouteDTO): Timeline {
+  let tl = timelines.get(route);
+  if (!tl) {
+    const t0 = Date.parse(route.departure);
+    const stops = route.stops
+      .map((s) => ({ start: (Date.parse(s.start) - t0) / 1000, end: (Date.parse(s.end) - t0) / 1000 }))
+      .sort((a, b) => a.start - b.start);
+    tl = { stops, drive: [] };
+    tl.drive = route.vertex_times.map((w) => drivingAt(tl!, w));
+    timelines.set(route, tl);
+  }
+  return tl;
+}
+
+/** Driving seconds completed at wall-clock second ``w`` (constant while parked). */
+function drivingAt(tl: Timeline, w: number): number {
+  let parked = 0;
+  for (const s of tl.stops) {
+    if (w <= s.start) break;
+    if (w < s.end) return s.start - parked;
+    parked += s.end - s.start;
+  }
+  return w - parked;
+}
+
 /** Where the truck is ``seconds`` after departure (parked during HOS stops,
  * at the destination after arrival), and which way it is facing. */
 export function positionAt(
@@ -41,9 +78,11 @@ export function positionAt(
     return { lon, lat, mile: route.distance_mi, arrived: true, bearing: headingAt(g, g.length - 4) };
   }
   if (seconds <= 0) return { lon: g[0][0], lat: g[0][1], mile: 0, arrived: false, bearing: headingAt(g, 0) };
-  const i = bracket(t, seconds);
-  const span = t[i + 1] - t[i];
-  const f = span > 0 ? (seconds - t[i]) / span : 0;
+  const tl = timelineOf(route);
+  const d = drivingAt(tl, seconds);
+  const i = bracket(tl.drive, d);
+  const span = tl.drive[i + 1] - tl.drive[i];
+  const f = span > 0 ? Math.min(1, Math.max(0, (d - tl.drive[i]) / span)) : 0;
   return {
     lon: g[i][0] + f * (g[i + 1][0] - g[i][0]),
     lat: g[i][1] + f * (g[i + 1][1] - g[i][1]),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import recorded from "../../e2e/fixtures/plan.ndjson?raw";
 import { readNdjson } from "./ndjson";
 import { paintHeatmap } from "./heatmap";
 import { bounds, positionAt, riskSegments } from "./geometry";
@@ -187,5 +188,49 @@ describe("endpoint tag placement", async () => {
   });
   it("defaults to the right before any route exists", () => {
     expect(tagSide(denver, true, []).side).toBe("right");
+  });
+});
+
+describe("truck clock", async () => {
+  const { playEnd, playSpeed } = await import("./playback");
+  const at = (s: number) => new Date(Date.parse(route("A").departure) + s * 1000).toISOString();
+  // 100 mi at 60 mph (a vertex every 10 mi / 600 s) with a 30-min break at
+  // mile 45: vertices after the break are reached 1,800 s later.
+  const withBreak = route("A", {
+    vertex_times: route("A").vertex_times.map((t) => (t > 2700 ? t + 1800 : t)),
+    stops: [{ kind: "break", mile: 45, lat: 40, lon: -99.1, start: at(2700), end: at(4500), duration_s: 1800 }],
+  });
+
+  it("parks the truck for the whole stop instead of creeping along the road", () => {
+    for (const s of [2700, 3000, 3600, 4200, 4500]) expect(positionAt(withBreak, s).mile).toBeCloseTo(45, 5);
+    expect(positionAt(withBreak, 1200).mile).toBeCloseTo(20, 5); // before: 60 mph
+    expect(positionAt(withBreak, 4500 + 300).mile).toBeCloseTo(50, 5); // after: 60 mph again
+    expect(positionAt(withBreak, 9000).arrived).toBe(true);
+  });
+
+  it("puts every truck on its checkpoints at their ETAs (recorded plan)", () => {
+    const evs = recorded
+      .trim()
+      .split("\n")
+      .map((l: string) => JSON.parse(l));
+    const routes = evs.find((e: { type: string }) => e.type === "routes").routes as ReturnType<typeof route>[];
+    const cps = evs.find((e: { type: string }) => e.type === "analysis").checkpoints as Record<string, { mile: number; eta: string }[]>;
+    let checked = 0;
+    for (const r of routes)
+      for (const c of cps[r.id]) {
+        const secs = (Date.parse(c.eta) - Date.parse(r.departure)) / 1000;
+        expect(Math.abs(positionAt(r, secs).mile - c.mile)).toBeLessThan(1);
+        checked++;
+      }
+    expect(checked).toBeGreaterThan(100);
+  });
+
+  it("plays one trip: stops at the selected route's arrival, at a watchable pace", () => {
+    expect(playEnd(route("A"), 48)).toBeCloseTo(6000 / 3600); // arrival, in hours after departure
+    expect(playEnd(route("A", { vertex_times: [0, 60 * 3600] }), 48)).toBe(48); // capped to the forecast
+    expect(playEnd(undefined, 48)).toBe(48);
+    expect(playSpeed(9)).toBeCloseTo(0.75); // a 9-hour trip plays in 12 s
+    expect(playSpeed(1)).toBe(0.5); // short trips: never slower than 30 min a second
+    expect(playSpeed(100)).toBe(4);
   });
 });
