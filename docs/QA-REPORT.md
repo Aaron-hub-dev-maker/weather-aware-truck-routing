@@ -9,11 +9,11 @@ found before moving on. Every bug listed below has a regression test.
 |---|---|---|
 | Backend: domain logic (risk table, load rules, HOS, sampling, scoring, corridor) | pytest | ✅ |
 | Backend: providers (TomTom, OSRM, Open-Meteo, Photon/TomTom search) with mocked HTTP | pytest + respx | ✅ |
-| Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **120 tests** |
-| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **55 tests** |
-| End-to-end on the production build, desktop + mobile | Playwright | ✅ **31 scenarios** |
+| Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **125 tests** |
+| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **56 tests** |
+| End-to-end on the production build, desktop + mobile | Playwright | ✅ **16 scenarios on desktop and phone (one desktop-only), plus a frame-budget check** |
 | Live production (Vercel + Render, real APIs) | scripted + manual | ✅ |
-| Lint / types / build / dependency audit | ruff, tsc, vite, `npm audit` (0 vulnerabilities) | ✅ CI on every push |
+| Lint / types / build / dependency audit | ruff, tsc, vite, `npm audit` (0 vulnerabilities) | ✅ CI on every push (E2E runs locally) |
 | Django production checks | `manage.py check --deploy` | ✅ clean |
 
 ## Round 1: unit and integration
@@ -319,6 +319,16 @@ Follow-up: on Denver, NC → Salt Lake City the Rain layer still looked empty wi
 - "Show it" jumps to the hour with the most rain *coverage*: T+15 h on that trip, with rain on 38 points.
 
 An E2E test on the recorded plan covers the "none in 48 h", "scattered" and "none at this hour" notes and the jump. The recording has no rain, and snow at every hour except T+2.
+
+## Loom rehearsal
+
+Two agents rehearsed the demo script before recording.
+- **Live walkthrough:** one ran it on the live site. Everything worked, with zero console errors. It found three things that would look wrong on camera, and the app changes are fixed here:
+  - **Play after a checkpoint click:** the map stayed zoomed in on the clicked checkpoint, so the trucks drove off-screen. Play now frames the routes when the selected truck is out of view.
+  - **Route chips:** they could cover each other where routes share their first stretch. They are now kept apart.
+  - **Labels near the destination:** "Arrived" tags covered the destination label; trucks there now leave it clear.
+  - **Heatmap edge:** the field ended in a hard straight line. Its outer ring now fades.
+- **Fact-check:** the other checked every spoken claim against the code. It corrected the test counts in this report.
 
 ## Known limits
 

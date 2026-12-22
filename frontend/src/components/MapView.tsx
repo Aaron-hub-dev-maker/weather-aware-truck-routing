@@ -558,10 +558,23 @@ export function MapView() {
     chips.current.forEach((m) => m.remove());
     chips.current = [];
     const stopMiles = (routes.find((r) => r.id === selectedId)?.stops ?? []).map((st) => st.mile);
+    // Routes often share their first stretch: keep each chip a chip-width or
+    // so from the others at the framing used for the whole plan (~12% of it).
+    const [[w, s], [e, n]] = bounds(routes);
+    const kx = Math.cos((((s + n) / 2) * Math.PI) / 180);
+    const minSep = 0.12 * Math.hypot((e - w) * kx, n - s);
+    const placed: [number, number][] = [];
+    const FRACTIONS = [0.42, 0.36, 0.48, 0.3, 0.54, 0.24, 0.6, 0.66, 0.18, 0.72];
     for (const r of routes) {
-      const clearOf = (f: number) => stopMiles.every((m) => Math.abs(m - f * r.distance_mi) > r.distance_mi * 0.04);
-      const f = [0.42, 0.36, 0.48, 0.3, 0.54, 0.24, 0.6].find(clearOf) ?? 0.42;
-      const [lon, lat] = pointAtMile(r, f * r.distance_mi);
+      const at = (f: number) => pointAtMile(r, f * r.distance_mi);
+      const clearOfStops = (f: number) => stopMiles.every((m) => Math.abs(m - f * r.distance_mi) > r.distance_mi * 0.04);
+      const clearOfChips = (f: number) => {
+        const [x, y] = at(f);
+        return placed.every(([px, py]) => Math.hypot((x - px) * kx, y - py) >= minSep);
+      };
+      const f = FRACTIONS.find((v) => clearOfStops(v) && clearOfChips(v)) ?? FRACTIONS.find(clearOfStops) ?? 0.42;
+      const [lon, lat] = at(f);
+      placed.push([lon, lat]);
       const p = { lon, lat };
       const el = document.createElement("button");
       el.className = `route-chip-marker${r.id === selectedId ? " is-selected" : ""}`;
@@ -619,6 +632,21 @@ export function MapView() {
     for (let i = 0; i < g.length; i += every, n++) if (view.contains(g[i] as [number, number])) inside++;
     if (inside / n < 0.6) map.fitBounds(bounds([r]), { padding: fitPadding(map), duration: 900, maxZoom: 10 });
   }, [selectedId, routes, ready]);
+
+  // ---- Play: make sure the trucks are on screen ---------------------------
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !playing || !routes.length) return;
+    // e.g. after flying to a checkpoint: the trucks would drive off-screen
+    const sel = routes.find((r) => r.id === selectedId) ?? routes[0];
+    const p = positionAt(sel, useStore.getState().hour * 3600);
+    const g = sel.geometry;
+    const view = map.getBounds();
+    const end = g[g.length - 1] as [number, number];
+    if (!view.contains([p.lon, p.lat]) || !view.contains(end)) map.fitBounds(bounds(routes), { padding: fitPadding(map), duration: 700, maxZoom: 10 });
+    // only when Play starts
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, ready]);
 
   // ---- fly to a checkpoint picked in the table --------------------------
   useEffect(() => {
@@ -737,7 +765,12 @@ export function MapView() {
       // destination): the selected truck's callout wins, then the first badge
       const px = map.project([p.lon, p.lat]);
       const isSelected = r.id === selectedId;
-      const crowded = !isSelected && (p.parked || p.arrived) && badges.some((b) => Math.abs(b.x - px.x) < 64 && Math.abs(b.y - px.y) < 26);
+      const crowded =
+        !isSelected &&
+        (p.parked || p.arrived) &&
+        (badges.some((b) => Math.abs(b.x - px.x) < 64 && Math.abs(b.y - px.y) < 26) ||
+          // at the destination the place tag (or the selected callout) says it
+          (p.arrived && !!destPx && Math.hypot(destPx.x - px.x, destPx.y - px.y) < 70));
       el.classList.toggle("no-badge", crowded);
       if (isSelected || ((p.parked || p.arrived) && !crowded)) badges.push({ x: px.x, y: px.y });
       el.title = `Route ${r.id} at T+${hour.toFixed(1)}h · mile ${Math.round(p.mile)}${p.arrived ? " (arrived)" : p.parked ? " (HOS stop)" : ""}`;

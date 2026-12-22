@@ -38,7 +38,10 @@ export function paintHeatmap(h: Heatmap, layer: HeatLayer, hour: number, out: Ui
     out[p] = c[0];
     out[p + 1] = c[1];
     out[p + 2] = c[2];
-    out[p + 3] = c[3];
+    // the lattice's outer ring has no neighbour to blend into, so it would end
+    // in a hard straight line: fade it instead
+    const edge = h.rows > 3 && h.cols > 3 && (row === 0 || col === 0 || row === h.rows - 1 || col === h.cols - 1);
+    out[p + 3] = edge ? c[3] * 0.35 : c[3];
   }
   return out;
 }

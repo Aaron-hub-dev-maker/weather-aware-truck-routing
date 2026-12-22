@@ -39,6 +39,17 @@ describe("paintHeatmap", () => {
     expect(at(3)[3]).toBeGreaterThan(at(1)[3]); // No Travel more opaque than Moderate
   });
 
+  it("fades the lattice's outer ring so the field has no hard straight edge", () => {
+    const nodes: [number, number][] = [];
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) nodes.push([r, c]);
+    const h = { hours: 1, rows: 5, cols: 5, nodes, risk: new Array(25).fill(3) } as never;
+    const buf = paintHeatmap(h, "risk", 0, new Uint8ClampedArray(25 * 4));
+    const alpha = (r: number, c: number) => buf[(r * 5 + c) * 4 + 3];
+    expect(alpha(0, 2)).toBeLessThan(alpha(2, 2) * 0.5); // edge
+    expect(alpha(2, 0)).toBeLessThan(alpha(2, 2) * 0.5);
+    expect(alpha(1, 1)).toBe(alpha(2, 2)); // inside: full strength
+  });
+
   it("leaves missing forecasts transparent", () => {
     const h = heatmap([1, 1, 1, 1]);
     h.risk.fill(-1, 0, h.hours);

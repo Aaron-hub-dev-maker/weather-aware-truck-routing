@@ -239,6 +239,27 @@ test("rain and snow say when there is nothing, or only specks, to draw, and jump
   await expect(note).toHaveCount(0); // no note with the heatmap off
 });
 
+test("Play after flying to a checkpoint brings the trucks back on screen", async ({ page, isMobile }) => {
+  test.skip(!!isMobile, "the table row click is a desktop flow here");
+  await page.goto("/");
+  await planDemo(page);
+  const table = page.getByRole("table", { name: /checkpoints/i });
+  await table.getByRole("row").nth(6).click(); // the map flies in to zoom 7.5 on that checkpoint
+  await page.waitForFunction(() => {
+    const m = (window as unknown as { __map: { getZoom(): number; isMoving(): boolean } }).__map;
+    return m.getZoom() >= 7.4 && !m.isMoving();
+  });
+  await page.getByRole("button", { name: /play forecast/i }).click();
+  await page.waitForTimeout(1500);
+  const inView = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>(".truck-marker.is-selected")!;
+    const r = el.getBoundingClientRect();
+    const m = document.querySelector(".maplibregl-map")!.getBoundingClientRect();
+    return r.left >= m.left && r.right <= m.right && r.top >= m.top && r.bottom <= m.bottom;
+  });
+  expect(inView).toBe(true);
+});
+
 test("Back to results discards edits that weren't planned", async ({ page }) => {
   await page.goto("/");
   await planDemo(page);
