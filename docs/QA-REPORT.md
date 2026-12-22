@@ -10,8 +10,8 @@ found before moving on. Every bug listed below has a regression test.
 | Backend: domain logic (risk table, load rules, HOS, sampling, scoring, corridor) | pytest | ✅ |
 | Backend: providers (TomTom, OSRM, Open-Meteo, Photon/TomTom search) with mocked HTTP | pytest + respx | ✅ |
 | Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **120 tests** |
-| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **46 tests** |
-| End-to-end on the production build, desktop + mobile | Playwright | ✅ **21 scenarios** |
+| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **49 tests** |
+| End-to-end on the production build, desktop + mobile | Playwright | ✅ **23 scenarios** |
 | Live production (Vercel + Render, real APIs) | scripted + manual | ✅ |
 | Lint / types / build / dependency audit | ruff, tsc, vite, `npm audit` (0 vulnerabilities) | ✅ CI on every push |
 | Django production checks | `manage.py check --deploy` | ✅ clean |
@@ -226,6 +226,24 @@ their destinations then. Frame-by-frame stepping is covered: background-tab jump
 never runs backwards, it lands exactly on the end, and a 60 fps run lasts about 12 s. The parked flag is
 checked before, during and after a break. In the E2E tests, all trucks are tagged "Arrived" at the end,
 the playhead moves while Play runs, and a truck at an HOS stop is tagged as parked.
+
+### Follow-up: a timeline that follows the trip
+
+- **Day names on midnight.** The ruler had put day names at the departure time plus 24 h. After a
+  2 AM departure, "Thu" marked Thursday 2 AM. Ticks now fall on whole local hours, each local midnight
+  is named for its day, and the departure has its own label on the left ("Tue 7 PM"). A label that
+  would collide with the departure's is dropped, and a midnight wins over the departure.
+- **Zoom to the trip.** A 10-hour trip used a fifth of a 48-hour ruler. The timeline now opens on
+  **Trip**: departure to just past the last arrival, with a tick every 1–3 hours depending on the
+  span. **48 h** shows the whole forecast window. Switching back from a later hour moves the clock to
+  the end of the trip view, so it stays on the ruler.
+
+Tests: the span rules (trip, 48 h, minimum, capped to the forecast), tick spacing, day names on local
+midnights in any time zone, departure labels with and without minutes, and label collisions. The E2E
+tests check that the trip view is the default with the right slider range, that 48 h reaches the whole
+window, and that returning to the trip view keeps the clock and playhead at its end. Screenshots on
+desktop and phone showed no overlapping labels. The long playback E2E test is marked slow, because on
+an 8 GB laptop it can exceed 60 s while the first wave of browsers starts.
 
 ## Known limits
 

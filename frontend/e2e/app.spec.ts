@@ -10,6 +10,8 @@ const events = fixture
 const routesEv = events.find((e) => e.type === "routes");
 const analysisEv = events.find((e) => e.type === "analysis");
 const recommended = analysisEv.intervals["25"].recommendation.recommended_id as string;
+const heatEv = events.find((e) => e.type === "heatmap");
+const lastArrivalH = Math.max(...routesEv.routes.map((r: { vertex_times: number[] }) => r.vertex_times[r.vertex_times.length - 1] / 3600));
 
 async function mockApi(page: Page, opts: { plan?: string; status?: number } = {}) {
   await page.route(/\/api\/health/, (r) => r.fulfill({ json: { status: "ok", routing_provider: "tomtom" } }));
@@ -114,9 +116,11 @@ test("interval toggle, route selection, checkpoint hover popup", async ({ page, 
 });
 
 test("forecast scrubber: slider, play/pause, layers", async ({ page }) => {
+  test.slow(); // waits for real-time playback twice
   await page.goto("/");
   await planDemo(page);
   const slider = page.getByRole("slider", { name: /forecast hour/i });
+  await page.getByRole("button", { name: "48 h", exact: true }).click(); // the whole forecast window
   await slider.fill("24");
   await expect(page.getByText(/T\+24 h/)).toBeVisible();
   for (const l of ["Wind", "Rain", "Snow", "Risk"]) {
@@ -126,7 +130,7 @@ test("forecast scrubber: slider, play/pause, layers", async ({ page }) => {
 
   // Play drives every truck and stops by itself when the last one arrives:
   // clock, slider, playhead and trucks end together, none left halfway.
-  const lastH = Math.max(...routesEv.routes.map((r: { vertex_times: number[] }) => r.vertex_times[r.vertex_times.length - 1] / 3600));
+  const lastH = lastArrivalH;
   await slider.fill(String(Math.floor(lastH * 4) / 4 - 0.5));
   await page.getByRole("button", { name: /play forecast/i }).click();
   await expect(page.getByRole("button", { name: /play forecast/i })).toBeVisible({ timeout: 10_000 });
@@ -149,6 +153,38 @@ test("forecast scrubber: slider, play/pause, layers", async ({ page }) => {
   expect(v).toBeGreaterThan(0);
   expect(v).toBeLessThan(lastH); // paused mid-trip
   expect(await headX()).toBeLessThan(endX);
+});
+
+test("timeline zooms to the trip or to the 48-hour forecast", async ({ page }) => {
+  await page.goto("/");
+  await planDemo(page);
+  const slider = page.getByRole("slider", { name: /forecast hour/i });
+  const trip = page.getByRole("button", { name: "Trip", exact: true });
+  const full = page.getByRole("button", { name: "48 h", exact: true });
+  const maxH = heatEv.hours - 1;
+  const tripSpan = Math.min(maxH, Math.max(2, Math.ceil(lastArrivalH + Math.max(0.75, lastArrivalH * 0.08))));
+
+  // the trip view is the default: the ruler runs from departure to just past the last arrival
+  await expect(trip).toHaveAttribute("aria-pressed", "true");
+  await expect(slider).toHaveAttribute("max", String(tripSpan));
+  await expect(page.locator(".tick.lead em")).toHaveText(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}(:\d{2})? (AM|PM)$/);
+  // day names sit on local midnights
+  await full.click();
+  await expect(slider).toHaveAttribute("max", String(maxH));
+  const majors = page.locator(".tick.major em");
+  expect(await majors.count()).toBeGreaterThanOrEqual(1);
+  await expect(majors.first()).toHaveText(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/);
+
+  // past the trip in the 48 h view, then back: the clock is kept on the ruler
+  await slider.fill("30");
+  await expect(page.getByText(/T\+30 h/)).toBeVisible();
+  await trip.click();
+  await expect(trip).toHaveAttribute("aria-pressed", "true");
+  expect(Number(await slider.inputValue())).toBe(tripSpan);
+  // and the playhead sits at the right end
+  const track = (await page.locator(".playhead-track").boundingBox())!;
+  const head = (await page.locator(".playhead").boundingBox())!;
+  expect(Math.abs(head.x + head.width / 2 - (track.x + track.width))).toBeLessThan(3);
 });
 
 test("trucks at an HOS stop are marked parked, not stuck", async ({ page }) => {

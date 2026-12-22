@@ -4,6 +4,7 @@ import { RAMPS, rampCss } from "../lib/palette";
 import { clock } from "../lib/format";
 import { nightSpans } from "../lib/sun";
 import { playEnd, playStep } from "../lib/playback";
+import { rulerTicks, viewSpan, type Zoom } from "../lib/timeline";
 import { RiskRibbon } from "./RiskRibbon";
 import type { HeatLayer } from "../lib/types";
 
@@ -20,35 +21,39 @@ const LAYERS: { id: HeatLayer; label: string }[] = [
   { id: "snow", label: "Snow" },
 ];
 
-/** Hour ruler with shaded night bands for the corridor's midpoint. */
-const Ruler = memo(function Ruler({ start, maxHour, lat, lon }: { start: Date; maxHour: number; lat: number; lon: number }) {
-  const nights = useMemo(() => nightSpans(start, maxHour, lat, lon), [start, maxHour, lat, lon]);
-  const pct = (h: number) => `${(h / maxHour) * 100}%`;
-  const ticks = [];
-  for (let h = 0; h <= maxHour; h += 6) {
-    const t = new Date(start.getTime() + h * 3_600_000);
-    ticks.push({ h, label: h % 24 === 0 ? t.toLocaleDateString("en-US", { weekday: "short" }) : t.toLocaleTimeString("en-US", { hour: "numeric" }) });
-  }
+/** Hour ruler with shaded night bands for the corridor's midpoint: the
+ * departure on the left, local midnights named for their day. */
+const Ruler = memo(function Ruler({ start, span, lat, lon }: { start: Date; span: number; lat: number; lon: number }) {
+  const nights = useMemo(() => nightSpans(start, span, lat, lon), [start, span, lat, lon]);
+  const narrow = useMemo(() => window.matchMedia?.("(max-width: 640px)").matches ?? false, []);
+  const ticks = useMemo(() => rulerTicks(start, span, narrow ? 0.3 : 0.12), [start, span, narrow]);
+  const pct = (h: number) => `${(h / span) * 100}%`;
   return (
     <div className="ruler" aria-hidden>
       {nights.map(([a, b], i) => (
         <span key={i} className="night" style={{ left: pct(a), width: pct(b - a) }} />
       ))}
       {ticks.map((t) => (
-        <span key={t.h} className={`tick ${t.h % 24 === 0 ? "major" : ""}`} style={{ left: pct(t.h) }}>
-          <em>{t.label}</em>
+        <span key={t.h} className={`tick ${t.kind}`} style={{ left: pct(t.h) }}>
+          {t.label && <em>{t.label}</em>}
         </span>
       ))}
     </div>
   );
 });
 
-/** 0–48 h forecast timeline. Play drives every truck from departure until the
+const ZOOMS: { id: Zoom; label: string; title: string }[] = [
+  { id: "trip", label: "Trip", title: "Show departure to the last arrival" },
+  { id: "full", label: "48 h", title: "Show the whole 48-hour forecast" },
+];
+
+/** The forecast timeline. Play drives every truck from departure until the
  * last one arrives, in about 12 s: the trucks, the clock, the playhead on the
  * ruler and the forecast share one clock (hours after departure). Playback
  * runs on requestAnimationFrame with fractional hours, so the heatmap blends
- * smoothly between forecast hours. Dragging the slider reaches the rest of
- * the window. */
+ * smoothly between forecast hours. The ruler spans the trip ("Trip") or the
+ * whole forecast window ("48 h"), where the slider reaches every forecast
+ * hour. */
 export function TimeScrubber() {
   const heatmap = useStore((s) => s.plan.heatmap);
   const heatmapNote = useStore((s) => s.plan.heatmapNote);
@@ -65,6 +70,9 @@ export function TimeScrubber() {
   const raf = useRef<number | null>(null);
   const max = heatmap ? heatmap.hours - 1 : 48;
   const end = playEnd(routes, max);
+  const zoom = useStore((s) => s.zoom);
+  const setZoom = useStore((s) => s.setZoom);
+  const span = viewSpan(zoom, end, max);
 
   useEffect(() => {
     if (!playing) return;
@@ -115,9 +123,9 @@ export function TimeScrubber() {
           <b className="num">T+{hour.toFixed(hour % 1 === 0 ? 0 : 1)} h</b>
           {at && <span>{clock(at)}</span>}
         </div>
-        <div className={`timeline${hour > 0 ? " is-running" : ""}`} style={{ "--t": Math.min(1, hour / max) } as React.CSSProperties}>
-          {start && <Ruler start={start} maxHour={max} lat={mid.lat} lon={mid.lon} />}
-          <RiskRibbon maxHour={max} />
+        <div className={`timeline${hour > 0 ? " is-running" : ""}`} style={{ "--t": Math.min(1, hour / span) } as React.CSSProperties}>
+          {start && <Ruler start={start} span={span} lat={mid.lat} lon={mid.lon} />}
+          <RiskRibbon maxHour={span} />
           {/* "now" on the ruler and the risk ribbon, in step with the trucks */}
           <span className="playhead-track" aria-hidden>
             <span className="playhead" />
@@ -126,7 +134,7 @@ export function TimeScrubber() {
             type="range"
             className="range range-time"
             min={0}
-            max={max}
+            max={span}
             step={playing ? "any" : 0.25}
             value={hour}
             disabled={!heatmap}
@@ -136,11 +144,31 @@ export function TimeScrubber() {
               setPlaying(false);
               setHour(Number(e.target.value));
             }}
-            style={{ "--fill": `${(hour / max) * 100}%` } as React.CSSProperties}
+            style={{ "--fill": `${Math.min(100, (hour / span) * 100)}%` } as React.CSSProperties}
           />
         </div>
       </div>
       <div className="dock-row dock-foot">
+        <div className="seg seg-zoom" role="group" aria-label="Timeline span">
+          {ZOOMS.map((z) => (
+            <button
+              key={z.id}
+              type="button"
+              title={z.title}
+              aria-pressed={zoom === z.id}
+              onClick={() => {
+                setZoom(z.id);
+                const s = viewSpan(z.id, end, max);
+                if (hour > s) {
+                  setPlaying(false);
+                  setHour(s); // keep the clock on the ruler
+                }
+              }}
+            >
+              {z.label}
+            </button>
+          ))}
+        </div>
         <div className="seg seg-icons" role="group" aria-label="Heatmap layer">
           {LAYERS.map((l) => (
             <button key={l.id} type="button" aria-pressed={layer === l.id && show} onClick={() => setLayer(l.id)}>

@@ -1625,9 +1625,17 @@ button:disabled {
   color: var(--muted);
   white-space: nowrap;
 }
-.tick.major em {
+.tick.major em,
+.tick.lead em {
   color: var(--ink);
   font-weight: 800;
+}
+.tick.lead {
+  height: 9px;
+  border-left-color: var(--route);
+}
+.tick.lead em {
+  translate: -2px 0; /* the departure reads rightwards from the left edge */
 }
 .ribbon {
   position: relative;
@@ -1740,8 +1748,8 @@ button:disabled {
   color: var(--muted);
 }
 @media (max-width: 640px) {
-  .tick:not(.major) em {
-    display: none; /* day labels only on phones */
+  .tick.minor em {
+    display: none; /* departure and day labels only on phones */
   }
   .readout {
     width: 78px;

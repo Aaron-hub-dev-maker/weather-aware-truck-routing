@@ -270,3 +270,47 @@ describe("truck clock", async () => {
     expect(playSpeed(100)).toBe(4);
   });
 });
+
+describe("timeline ruler", async () => {
+  const { rulerTicks, viewSpan, tickStep } = await import("./timeline");
+  // local times, so the checks hold in any time zone
+  const tue7pm = new Date(2026, 11, 22, 19, 0); // Tue 22 Dec 2026, 7 PM
+  const at = (start: Date, h: number) => new Date(start.getTime() + h * 3_600_000);
+
+  it("spans the trip or the whole forecast window", () => {
+    expect(viewSpan("full", 10.25, 48)).toBe(48);
+    expect(viewSpan("trip", 10.25, 48)).toBe(12); // last arrival plus a little room, whole hours
+    expect(viewSpan("trip", 1, 48)).toBe(2); // never narrower than 2 h
+    expect(viewSpan("trip", 47, 48)).toBe(48); // never past the forecast
+    expect([4, 8, 12, 16, 24, 30, 48].map(tickStep)).toEqual([1, 1, 2, 2, 3, 3, 6]);
+  });
+
+  it("names local midnights for their day, not the departure time + 24 h", () => {
+    const ticks = rulerTicks(tue7pm, 48);
+    const majors = ticks.filter((t) => t.kind === "major");
+    expect(majors.map((t) => [t.h, t.label])).toEqual([
+      [5, "Wed"],
+      [29, "Thu"],
+    ]);
+    for (const t of majors) expect(at(tue7pm, t.h).getHours()).toBe(0);
+    for (const t of ticks.filter((x) => x.kind === "minor")) expect(at(tue7pm, t.h).getHours() % 6).toBe(0);
+    expect(ticks.find((t) => t.h === 11)?.label).toBe("6 AM");
+    // ascending, inside the ruler
+    expect(ticks.map((t) => t.h)).toEqual([...ticks.map((t) => t.h)].sort((a, b) => a - b));
+    expect(Math.max(...ticks.map((t) => t.h))).toBeLessThanOrEqual(48);
+  });
+
+  it("labels the departure, dropping whichever label would collide with it", () => {
+    const trip = rulerTicks(tue7pm, 12); // zoomed to a 10-hour trip: a tick every 2 h
+    expect(trip[0]).toEqual({ h: 0, label: "Tue 7 PM", kind: "lead" });
+    expect(trip.find((t) => t.h === 1)?.label).toBe(""); // 8 PM: too close to the departure
+    expect(trip.find((t) => t.h === 5)).toEqual({ h: 5, label: "Wed", kind: "major" });
+    expect(trip.find((t) => t.h === 7)?.label).toBe("2 AM");
+    // a midnight right after departure wins over the departure label
+    const late = rulerTicks(new Date(2026, 11, 22, 23, 0), 48);
+    expect(late[0].label).toBe("");
+    expect(late[1]).toEqual({ h: 1, label: "Wed", kind: "major" });
+    // minutes are kept when the departure isn't on the hour
+    expect(rulerTicks(new Date(2026, 11, 22, 19, 30), 12)[0].label).toBe("Tue 7:30 PM");
+  });
+});

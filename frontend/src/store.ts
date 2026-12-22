@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { ApiError, planTrip } from "./lib/api";
 import { fromLocalInput, toLocalInput } from "./lib/format";
 import { toQuery } from "./lib/share";
+import type { Zoom } from "./lib/timeline";
 import type {
   Advisor,
   CheckpointDTO,
@@ -76,6 +77,7 @@ interface Store {
   selectedId: string | null;
   interval: Interval;
   hour: number;
+  zoom: Zoom; // the timeline shows the trip, or the whole forecast window
   layer: HeatLayer;
   showHeatmap: boolean;
   playing: boolean;
@@ -87,6 +89,7 @@ interface Store {
   focusOn: (lon: number, lat: number) => void;
   setInterval: (iv: Interval) => void;
   setHour: (h: number) => void;
+  setZoom: (z: Zoom) => void;
   setLayer: (l: HeatLayer) => void;
   setShowHeatmap: (v: boolean) => void;
   setPlaying: (v: boolean) => void;
@@ -237,6 +240,8 @@ export const useStore = create<Store>((set, get) => ({
           : s.selectedId,
     })),
   setHour: (hour) => set({ hour }),
+  zoom: "trip",
+  setZoom: (zoom) => set({ zoom }),
   setLayer: (layer) => set({ layer, showHeatmap: true }),
   setShowHeatmap: (showHeatmap) => set({ showHeatmap }),
   setPlaying: (playing) => set({ playing }),
