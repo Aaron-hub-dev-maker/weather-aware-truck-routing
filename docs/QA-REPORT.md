@@ -9,9 +9,9 @@ found before moving on. Every bug listed below has a regression test.
 |---|---|---|
 | Backend: domain logic (risk table, load rules, HOS, sampling, scoring, corridor) | pytest | ✅ |
 | Backend: providers (TomTom, OSRM, Open-Meteo, Photon/TomTom search) with mocked HTTP | pytest + respx | ✅ |
-| Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **118 tests** |
-| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **34 tests** |
-| End-to-end on the production build, desktop + mobile | Playwright | ✅ **17 scenarios** |
+| Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **120 tests** |
+| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **40 tests** |
+| End-to-end on the production build, desktop + mobile | Playwright | ✅ **19 scenarios** |
 | Live production (Vercel + Render, real APIs) | scripted + manual | ✅ |
 | Lint / types / build / dependency audit | ruff, tsc, vite, `npm audit` (0 vulnerabilities) | ✅ CI on every push |
 | Django production checks | `manage.py check --deploy` | ✅ clean |
@@ -135,6 +135,49 @@ The risk palette was re-validated for the light background with the data-viz pal
 mobile E2E scenarios pass. A live check found zero console errors. The redesign also fixed two things:
 - Overpass draws the middle-dot separator with zero width; a unicode-range fallback face fixes it.
 - The empty-state radar sweep widened the page on phones; it is now clipped to the map.
+
+## Visual enrichment check
+
+A second design pass made the app feel less plain:
+- an illustrated night-highway masthead
+- the form folds into a freight-ticket summary once you plan, with a road-and-truck loader and
+  placeholder route cards while results stream in
+- shaded terrain relief, a mile scale bar and a compass rose
+- city tags on the endpoints and drive times on the route chips
+- animated wind streaks: the API now also returns wind direction, interpolated as a vector
+
+New tests cover the new logic:
+- backend: wind-direction interpolation, and wind direction in the API payload
+- frontend: the wind field and the placement of the city tags
+- E2E: the ticket's fold and unfold, a check that the wind streaks really draw, and the shared-link
+  test now reads the ticket
+
+The E2E recording was re-captured with wind direction so the browser tests exercise the streaks.
+
+A screenshot review on desktop and phone found six issues, all fixed:
+- **Long city names** were cut off on the ticket. They now wrap to a second line.
+- **City tags** covered roads or slid under the panel. Each tag now goes on the side of its endpoint
+  facing away from the roads and never off the fitted view. This has unit tests.
+- **Phones landed at the bottom of the results** after tapping *Find safest route*. Folding the form
+  shortens the page, and Chrome then scrolls back toward the old position as results arrive. The form
+  now scrolls to its own top before folding. A scroll trace confirmed the ticket settles 10 px from the
+  top.
+- **Wind streaks were too dense on phones.** The number of streaks now follows the screen area.
+- **The masthead animation repainted every frame.** It slowed idle frames: the slowest 5 % took 42 ms
+  instead of 21 ms. Each moving part is now its own layer that moves only by transform or opacity, which
+  the GPU handles without repainting. Slow idle frames are back to 21.5 ms. While dragging the forecast
+  slider, the app's own work per frame is 2.5 ms typical and 4.5 ms in the slowest 5 %. The
+  frame-budget test passes.
+- **Three test browsers at once stalled this laptop's GPU.** Each runs a WebGL map, and the stall
+  happened even with both new map layers switched off. The local E2E run now uses two workers.
+
+Every suite was then re-run and passed: 120 backend tests, 40 unit tests and 19 E2E runs. CI is green.
+
+On production:
+- Render returns wind direction (Seattle → Boise planned in 8.0 s).
+- Vercel serves the new build, with the same asset hashes as the local build.
+- A walkthrough on desktop and mobile showed zero console errors.
+- The README screenshot was retaken from the live site.
 
 ## Known limits
 
