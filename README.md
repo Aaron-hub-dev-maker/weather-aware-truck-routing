@@ -134,6 +134,7 @@ push. The full QA log — three test rounds, two audits, what each found and how
 - Forecasts are reliable for ~7 days, so departures are limited to the next 7 days.
 - HOS model: driver starts fresh; the 14-hour window and 60/70-hour cycle are not modelled.
 - The departure advisor keeps driving times fixed (traffic at other hours isn't re-queried).
-- Free-tier hosting: a scheduled GitHub Action pings the API every 10 min so it doesn't sleep.
+- Free-tier hosting: an UptimeRobot monitor checks `/api/health` every 5 min so the API never sleeps
+  (a scheduled GitHub Action is a backup pinger).
 
 Routing © TomTom / OSRM · Weather © Open-Meteo (CC BY 4.0) · Map © CARTO, © OpenStreetMap contributors

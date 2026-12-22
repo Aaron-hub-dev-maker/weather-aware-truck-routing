@@ -125,5 +125,6 @@ The streamed plan arrives progressively: routes in ~5 s, analysis ~1.3 s later, 
 
 - HOS model: the driver starts fresh; the 14-hour window and 60/70-hour cycle are not modelled.
 - The departure advisor holds drive times constant (traffic at other hours isn't re-queried).
-- Free hosting: a GitHub Action pings the API every 10 min to avoid cold starts. Free weather quotas
+- Free hosting: an UptimeRobot monitor checks `/api/health` every 5 min so the API never sleeps
+  (GitHub's scheduled jobs proved irregular on a new repo, so the Action is only a backup). Free weather quotas
   are per IP, which the relay mitigates but can't fully guarantee.
