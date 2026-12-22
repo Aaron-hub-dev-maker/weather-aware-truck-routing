@@ -13,10 +13,24 @@ export class ApiError extends Error {
   }
 }
 
-function fieldMessage(fields: Record<string, unknown>): string {
+const FIELD_NAMES: Record<string, string> = {
+  origin: "Origin",
+  destination: "Destination",
+  departure: "Departure",
+  load_weight_lb: "Load",
+  hos: "Hours of Service",
+};
+
+/** The first field error, phrased for people: "Departure: Forecasts are…",
+ * and no prefix for errors about the trip as a whole. */
+export function fieldMessage(fields: Record<string, unknown>): string {
   for (const [key, val] of Object.entries(fields)) {
     const first = Array.isArray(val) ? val[0] : typeof val === "object" && val ? Object.values(val as object).flat()[0] : val;
-    if (first) return `${key.replace(/_/g, " ")}: ${String(first)}`;
+    if (!first) continue;
+    const name = FIELD_NAMES[key];
+    const msg = String(first);
+    // "Departure must be…" already names its field
+    return key === "non_field_errors" || !name || msg.toLowerCase().startsWith(name.toLowerCase()) ? msg : `${name}: ${msg}`;
   }
   return "Please check the trip details.";
 }
@@ -44,12 +58,21 @@ export async function* planTrip(input: TripInput, signal?: AbortSignal): AsyncGe
     }
     if (resp.status === 400 && body.fields) throw new ApiError("invalid", fieldMessage(body.fields), body.fields);
     if (resp.status === 429) throw new ApiError("throttled", "Too many plans in a minute — wait a moment and retry.");
-    throw new ApiError(body.code ?? `http_${resp.status}`, body.message ?? body.detail ?? `Server error (${resp.status})`);
+    // the API's own messages are written for people; anything else from a
+    // 5xx (a proxy page, a stack trace) is not
+    const fallback = resp.status >= 500 ? `Server error (${resp.status}). Please try again in a minute.` : `Request failed (${resp.status}).`;
+    throw new ApiError(body.code ?? `http_${resp.status}`, body.message ?? body.error ?? (resp.status < 500 ? body.detail : undefined) ?? fallback);
   }
   if (!resp.body) throw new ApiError("stream", "The server returned an empty response.");
-  for await (const ev of readNdjson<PlanEvent>(resp.body)) {
-    if (ev.type === "error") throw new ApiError(ev.code, ev.message);
-    yield ev;
+  try {
+    for await (const ev of readNdjson<PlanEvent>(resp.body)) {
+      if (ev.type === "error") throw new ApiError(ev.code, ev.message);
+      yield ev;
+    }
+  } catch (e) {
+    if (e instanceof ApiError || (e as Error).name === "AbortError") throw e;
+    // the connection dropped part-way through the stream
+    throw new ApiError("stream", "The connection to the routing server was interrupted. Please try again.");
   }
 }
 

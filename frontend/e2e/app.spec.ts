@@ -187,6 +187,38 @@ test("timeline zooms to the trip or to the 48-hour forecast", async ({ page }) =
   expect(Math.abs(head.x + head.width / 2 - (track.x + track.width))).toBeLessThan(3);
 });
 
+test("the slider takes clicks everywhere, night-shaded hours included", async ({ page }) => {
+  await page.goto("/");
+  await planDemo(page);
+  const slider = page.getByRole("slider", { name: /forecast hour/i });
+  await page.getByRole("button", { name: "48 h", exact: true }).click();
+  await slider.scrollIntoViewIfNeeded();
+  const box = (await slider.boundingBox())!;
+  // every point along the track, whether or not a night band is drawn above it
+  for (const f of [0.15, 0.4, 0.75]) {
+    const x = box.x + box.width * f;
+    const y = box.y + box.height / 2;
+    expect(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName, [x, y])).toBe("INPUT");
+    await page.mouse.click(x, y);
+    await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(48 * f - 3);
+  }
+});
+
+test("Back to results discards edits that weren't planned", async ({ page }) => {
+  await page.goto("/");
+  await planDemo(page);
+  const ticket = page.getByRole("region", { name: "Trip" });
+  const before = (await ticket.textContent())!;
+  await page.getByRole("button", { name: "Edit trip" }).click();
+  await page.getByRole("button", { name: "Empty", exact: true }).click();
+  await page.getByRole("button", { name: "Swap origin and destination" }).click();
+  await page.getByRole("button", { name: "Back to results" }).click();
+  await expect(ticket).toHaveText(before); // the ticket still describes the planned trip
+  await expect(ticket).toBeFocused(); // focus lands on what replaced the form, not <body>
+  await page.getByRole("button", { name: "Edit trip" }).click();
+  await expect(page.getByRole("combobox").first()).toHaveValue(/Denver/); // and the form holds it too
+});
+
 test("trucks at an HOS stop are marked parked, not stuck", async ({ page }) => {
   await page.goto("/");
   await planDemo(page);

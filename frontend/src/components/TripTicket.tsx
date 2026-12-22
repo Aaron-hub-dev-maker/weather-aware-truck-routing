@@ -19,7 +19,8 @@ function split(label: string): [string, string] {
 export function RoadProgress() {
   const done = useStore((s) => s.stagesDone);
   const current = STAGES.find((s) => !done.includes(s.id)) ?? STAGES[STAGES.length - 1];
-  const pct = Math.min(96, ((done.length + 0.5) / STAGES.length) * 100);
+  const finished = done.length >= STAGES.length;
+  const pct = finished ? 96 : Math.min(96, ((done.length + 0.5) / STAGES.length) * 100);
   return (
     <div className="road-progress">
       <div className="road" role="progressbar" aria-label="Planning progress" aria-valuemin={0} aria-valuemax={STAGES.length} aria-valuenow={done.length} aria-valuetext={current.label}>
@@ -35,7 +36,7 @@ export function RoadProgress() {
       </div>
       {/* announced as each stage starts (a progressbar's own text is not) */}
       <p className="road-label" aria-live="polite">
-        {current.label}… <span className="num">{done.length}/{STAGES.length}</span>
+        {finished ? "Ready" : `${current.label}…`} <span className="num">{done.length}/{STAGES.length}</span>
       </p>
     </div>
   );
@@ -43,15 +44,20 @@ export function RoadProgress() {
 
 /** The planned trip as a freight ticket: compact, so results come first. */
 export function TripTicket({ onEdit }: { onEdit: () => void }) {
+  // the trip the results were planned for, not the form being edited
   const s = useStore(
-    useShallow((st) => ({ origin: st.origin, destination: st.destination, departure: st.departure, loadLb: st.loadLb, hos: st.hos, status: st.status })),
+    useShallow((st) => ({
+      ...(st.plan.trip ?? { origin: st.origin, destination: st.destination, departure: st.departure, loadLb: st.loadLb, hos: st.hos }),
+      status: st.status,
+      cancel: st.cancel,
+    })),
   );
   if (!s.origin || !s.destination) return null;
   const [oCity, oRest] = split(s.origin.label);
   const [dCity, dRest] = split(s.destination.label);
   const dep = fromLocalInput(s.departure);
   return (
-    <section className="ticket" aria-label="Trip">
+    <section className="ticket" aria-label="Trip" tabIndex={-1}>
       <div className="ticket-route">
         <div className="ticket-end">
           <span className="ticket-k">From</span>
@@ -77,9 +83,15 @@ export function TripTicket({ onEdit }: { onEdit: () => void }) {
           <b className="num">{lb(s.loadLb)}</b>
         </span>
         <span>HOS {s.hos ? "on" : "off"}</span>
-        <button type="button" className="btn-quiet btn-sm" onClick={onEdit} disabled={s.status === "loading"}>
-          Edit trip
-        </button>
+        {s.status === "loading" ? (
+          <button type="button" className="btn-quiet btn-sm" onClick={s.cancel}>
+            Cancel
+          </button>
+        ) : (
+          <button type="button" className="btn-quiet btn-sm" onClick={onEdit}>
+            Edit trip
+          </button>
+        )}
       </div>
       {s.status === "loading" && <RoadProgress />}
     </section>

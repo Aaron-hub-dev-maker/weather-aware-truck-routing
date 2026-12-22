@@ -31,13 +31,22 @@ def search(http: httpx.Client, q: str, limit: int = 6) -> list[dict]:
     if hit is not None:
         return hit
     results: list[dict] = []
+    tomtom_answered = False
     if settings.TOMTOM_API_KEY:
         try:
             results = _tomtom(http, q, limit)
+            tomtom_answered = True
         except ProviderError as exc:
             log.warning("TomTom search failed, using Photon: %s", exc)
     if not results:
-        results = _photon(http, q, limit)
+        try:
+            results = _photon(http, q, limit)
+        except ProviderError:
+            # TomTom answered "no such place": a second opinion that can't be
+            # reached doesn't turn that into an error
+            if not tomtom_answered:
+                raise
+            log.warning("Photon unreachable; returning TomTom's empty answer for %r", q)
     cache.set(key, results, CACHE_TTL_S)
     return results
 
@@ -54,7 +63,8 @@ def _photon(http: httpx.Client, q: str, limit: int) -> list[dict]:
         resp.raise_for_status()
         data = resp.json()
     except (httpx.HTTPError, ValueError) as exc:
-        raise ProviderError("geocoding", f"Place search unavailable ({exc})") from exc
+        log.warning("Photon search failed: %s", exc)
+        raise ProviderError("geocoding", "Place search is unavailable right now. Please try again.") from exc
     out, seen = [], set()
     for f in data.get("features", []):
         p = f.get("properties", {})

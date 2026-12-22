@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useStore } from "./store";
 import { TripForm } from "./components/TripForm";
 import { TripTicket } from "./components/TripTicket";
@@ -180,6 +180,7 @@ export default function App() {
   const provider = useStore((s) => s.plan.provider);
   const fallback = useStore((s) => s.plan.fallbackReason);
   const interval = useStore((s) => s.interval);
+  const canRetry = useStore((s) => !!s.origin && !!s.destination);
   const server = useServer();
   // After a plan starts the form folds into a trip ticket so results come
   // first; "Edit trip" unfolds it again.
@@ -202,10 +203,34 @@ export default function App() {
     }
   }, [showForm]);
 
+  // The button that was pressed (Find, Edit trip, Back) unmounts with the
+  // form or the ticket: move focus to what replaced it, not to <body>.
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (!lost) return;
+    const target = showForm ? document.querySelector<HTMLElement>(".trip input") : document.querySelector<HTMLElement>(".ticket");
+    target?.focus({ preventScroll: true });
+  }, [showForm]);
+
+  // An error can appear below the fold on phones: bring it into view.
+  const alertRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (status === "error" && error) alertRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [status, error]);
+
   // Restore a shared trip from the URL and plan it straight away.
   useEffect(() => {
     const t = fromQuery(window.location.search);
-    if (!t) return;
+    if (!t) {
+      if (/[?&](from|to)=/.test(window.location.search))
+        useStore.setState({ status: "error", error: "That shared link is incomplete, so the trip couldn't be restored. Plan it again below." });
+      return;
+    }
     const s = useStore.getState();
     s.setOrigin(t.origin);
     s.setDestination(t.destination);
@@ -224,7 +249,7 @@ export default function App() {
           <p className={`status status-${server.state}`}>
             <i aria-hidden />
             {server.state === "ok"
-              ? `Live · ${server.provider === "tomtom" ? "TomTom truck routing" : "OSRM routing"} · Open-Meteo forecasts`
+              ? `Live · ${(provider ?? server.provider) === "tomtom" ? "TomTom truck routing" : "OSRM routing"} · Open-Meteo forecasts`
               : server.state === "waking"
                 ? "Waking the routing server, about 30 s on free hosting…"
                 : server.state === "down"
@@ -233,12 +258,30 @@ export default function App() {
           </p>
         </HeroBand>
 
-        {showForm ? <TripForm onClose={editing && routes.length > 0 ? () => setEditing(false) : undefined} /> : <TripTicket onEdit={() => setEditing(true)} />}
+        {showForm ? (
+          <TripForm
+            onClose={
+              editing && routes.length > 0
+                ? () => {
+                    useStore.getState().restoreTrip(); // edits not planned are discarded
+                    setEditing(false);
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <TripTicket onEdit={() => setEditing(true)} />
+        )}
         <Timings />
 
         {status === "error" && error && (
-          <div className="alert" role="alert">
-            {error}
+          <div className="alert" role="alert" ref={alertRef}>
+            <span>{error}</span>
+            {canRetry && (
+              <button type="button" className="btn-quiet btn-sm" onClick={() => void useStore.getState().run()}>
+                Try again
+              </button>
+            )}
           </div>
         )}
 
@@ -251,6 +294,14 @@ export default function App() {
               </h2>
               <IntervalToggle />
             </div>
+            {/* phones stack the map above the panel: a way back up to it */}
+            <button
+              type="button"
+              className="btn-quiet btn-sm map-jump"
+              onClick={() => document.querySelector('[aria-label="Route map"]')?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            >
+              ↑ Show the routes on the map
+            </button>
             {fallback && <p className="note-warn">Primary router unavailable, using the fallback ({fallback}).</p>}
             {/* keyed by interval: switching re-plays the entrance so the change reads as a transition */}
             <div className="results" key={interval}>

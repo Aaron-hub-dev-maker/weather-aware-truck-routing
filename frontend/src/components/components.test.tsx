@@ -55,7 +55,7 @@ describe("store.run (streaming)", () => {
     useStore.setState({ origin: { label: "a", lat: 1, lon: 1 }, destination: { label: "b", lat: 2, lon: 2 } });
     await act(() => useStore.getState().run());
     expect(useStore.getState().status).toBe("error");
-    expect(useStore.getState().error).toMatch(/departure: Departure must be now/);
+    expect(useStore.getState().error).toMatch(/^Departure must be now/); // no repeated field name
   });
 
   it("surfaces a mid-stream error event", async () => {

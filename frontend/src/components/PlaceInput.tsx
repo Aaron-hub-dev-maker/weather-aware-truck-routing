@@ -24,6 +24,7 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
   const inputRef = useRef<HTMLInputElement>(null);
   const pendingEnter = useRef(false); // Enter pressed before results arrived
   const [focused, setFocused] = useState(false);
+  const [nonce, setNonce] = useState(0); // re-runs a search for the same text
 
   // reflect external changes (swap, shared link, presets)
   useEffect(() => {
@@ -58,7 +59,12 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
         setOpen(document.activeElement === inputRef.current);
         setActive(r.length ? 0 : -1);
       } catch (e) {
-        if ((e as Error).name !== "AbortError") setError("Search unavailable");
+        if ((e as Error).name !== "AbortError") {
+          setError("Place search is unavailable right now. Try again in a moment.");
+          setResults([]); // never offer suggestions for an older query
+          setOpen(false);
+          pendingEnter.current = false;
+        }
       } finally {
         setLoading(false);
       }
@@ -67,7 +73,7 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [text]);
+  }, [text, nonce]);
 
   const choose = (p: Place) => {
     onChange(p);
@@ -77,9 +83,23 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
   };
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && (!open || !results.length) && typed.current && text.trim().length >= 2) {
+    if (!open && results.length && typed.current) {
+      // the list was closed (Esc, or focus came back): these reopen or pick
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setOpen(true);
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        choose(results[active >= 0 ? active : 0]);
+        return;
+      }
+    }
+    if (e.key === "Enter" && !results.length && typed.current && text.trim().length >= 2) {
       e.preventDefault();
       pendingEnter.current = true; // pick the top result as soon as it arrives
+      if (!loading) setNonce((n) => n + 1); // nothing in flight for this text: search again
       return;
     }
     if (!open || !results.length) return;
@@ -99,7 +119,7 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
 
   const listId = `${id}-list`;
   // text typed but no place chosen, and the user has moved on
-  const unresolved = !focused && !value && text.trim().length > 0 && !pendingEnter.current && !loading;
+  const unresolved = !focused && !value && text.trim().length > 0 && !loading;
   return (
     <div className={`place place-${dot}`}>
       <label htmlFor={id} className="label">
@@ -122,12 +142,19 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
           typed.current = true;
           pendingEnter.current = false;
           setText(e.target.value);
+          setResults([]); // the old suggestions belong to the old text
+          setOpen(false);
+          setError(null);
           if (value) onChange(null);
         }}
         onKeyDown={onKey}
         onFocus={() => {
           setFocused(true);
           if (results.length && typed.current) setOpen(true);
+          // phones: lift the field to the top so its suggestions aren't under
+          // the on-screen keyboard
+          if (window.matchMedia?.("(hover: none) and (max-width: 900px)").matches)
+            window.setTimeout(() => inputRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
         }}
         aria-invalid={unresolved || undefined}
         aria-describedby={unresolved ? `${id}-hint` : undefined}

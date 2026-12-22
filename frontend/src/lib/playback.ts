@@ -28,11 +28,14 @@ export function playSpeed(endHour: number): number {
   return Math.min(4, Math.max(0.5, endHour / PLAY_SECONDS));
 }
 
+/** Longest real-time step one frame may advance: slow frames still keep the
+ * trip near its 12 s, while a tab back from the background doesn't jump. */
+export const MAX_FRAME_S = 0.25;
+
 /** One frame of playback: the next hour, and whether Play should stop there.
- * ``dt`` is real seconds since the last frame, capped so a tab coming back
- * from the background doesn't jump. */
+ * ``dt`` is real seconds since the last frame. */
 export function playStep(hour: number, dt: number, end: number): { hour: number; done: boolean } {
   if (hour >= end) return { hour, done: true };
-  const next = Math.min(end, hour + Math.min(0.1, Math.max(0, dt)) * playSpeed(end));
+  const next = Math.min(end, hour + Math.min(MAX_FRAME_S, Math.max(0, dt)) * playSpeed(end));
   return { hour: next, done: next >= end };
 }

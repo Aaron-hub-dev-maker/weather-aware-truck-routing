@@ -251,7 +251,7 @@ describe("truck clock", async () => {
     const end = 9;
     const speed = playSpeed(end); // 0.75 h a second
     expect(playStep(0, 1 / 60, end)).toEqual({ hour: speed / 60, done: false });
-    expect(playStep(3, 5, end).hour).toBeCloseTo(3 + 0.1 * speed); // background tab: capped jump
+    expect(playStep(3, 5, end).hour).toBeCloseTo(3 + 0.25 * speed); // background tab: capped jump
     expect(playStep(3, -1, end).hour).toBe(3); // clock skew never runs backwards
     expect(playStep(8.99, 0.1, end)).toEqual({ hour: 9, done: true }); // lands on the end, not past it
     expect(playStep(9, 0.016, end)).toEqual({ hour: 9, done: true });
@@ -312,5 +312,43 @@ describe("timeline ruler", async () => {
     expect(late[1]).toEqual({ h: 1, label: "Wed", kind: "major" });
     // minutes are kept when the departure isn't on the hour
     expect(rulerTicks(new Date(2026, 11, 22, 19, 30), 12)[0].label).toBe("Tue 7:30 PM");
+  });
+});
+
+describe("QA round", async () => {
+  const { rulerTicks, labelWidth } = await import("./timeline");
+  const { fieldMessage } = await import("./api");
+  const { clockSpan } = await import("./format");
+
+  it("never lets ruler labels overlap or run off the end, at any width", () => {
+    for (const start of [new Date(2026, 11, 22, 4, 0), new Date(2026, 11, 22, 16, 30), new Date(2026, 11, 22, 23, 15)])
+      for (const span of [2, 11, 24, 48])
+        for (const width of [180, 250, 445, 600, 900]) {
+          const boxes = rulerTicks(start, span, width)
+            .filter((t) => t.label)
+            .map((t) => {
+              const x = (t.h / span) * width;
+              const w = labelWidth(t.label);
+              return t.kind === "lead" ? [x - 2, x - 2 + w] : [x - w / 2, x + w / 2];
+            })
+            .sort((a, b) => a[0] - b[0]);
+          for (let i = 1; i < boxes.length; i++) expect(boxes[i][0]).toBeGreaterThanOrEqual(boxes[i - 1][1] + 8 - 1e-9);
+          for (const b of boxes) expect(b[1]).toBeLessThanOrEqual(width + 6);
+        }
+    // a phone-width trip ruler still shows hours, not just the departure
+    expect(rulerTicks(new Date(2026, 11, 22, 4, 0), 11, 250).filter((t) => t.kind === "minor" && t.label).length).toBeGreaterThan(0);
+  });
+
+  it("phrases server field errors for people", () => {
+    expect(fieldMessage({ non_field_errors: ["Origin and destination are the same place."] })).toBe("Origin and destination are the same place.");
+    expect(fieldMessage({ departure: ["Forecasts are reliable only up to 7 days ahead."] })).toBe("Departure: Forecasts are reliable only up to 7 days ahead.");
+    expect(fieldMessage({ departure: ["Departure must be now or in the future."] })).toBe("Departure must be now or in the future.");
+    expect(fieldMessage({ load_weight_lb: ["Ensure this value is less than or equal to 200000."] })).toMatch(/^Load: /);
+  });
+
+  it("names the day on both ends of a span that crosses midnight", () => {
+    const a = new Date(2026, 11, 22, 23, 30);
+    expect(clockSpan(a, new Date(2026, 11, 22, 23, 50))).toBe("Tue 11:30 PM–11:50 PM");
+    expect(clockSpan(a, new Date(2026, 11, 23, 0, 40))).toBe("Tue 11:30 PM–Wed 12:40 AM");
   });
 });

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useStore } from "../store";
 import { PlaceInput } from "./PlaceInput";
@@ -82,6 +83,9 @@ export function TripForm({ onClose }: { onClose?: () => void }) {
   const max = toLocalInput(new Date(Date.now() + 7 * 24 * 3600 * 1000 - 60_000));
   const canPlan = !!s.origin && !!s.destination && !busy;
   const fill = (Math.min(s.loadLb, 50000) / 50000) * 100;
+  // the number field keeps what is being typed (empty, "4", "42") and only
+  // commits whole, in-range pounds; it shows the stored value again on blur
+  const [draft, setDraft] = useState<string | null>(null);
 
   return (
     <form
@@ -168,15 +172,25 @@ export function TripForm({ onClose }: { onClose?: () => void }) {
           ))}
           <input
             type="number"
+            inputMode="numeric"
             className="field field-sm num"
             aria-label="Load weight in pounds"
             min={0}
             max={200000}
-            step={100}
-            value={s.loadLb}
-            onChange={(e) => s.setLoad(Number(e.target.value))}
+            step={1}
+            value={draft ?? String(s.loadLb)}
+            onChange={(e) => {
+              const v = e.target.value;
+              setDraft(v);
+              const n = Number(v);
+              if (v.trim() !== "" && Number.isFinite(n)) s.setLoad(n);
+            }}
+            onBlur={() => setDraft(null)}
           />
         </div>
+        {s.loadLb > 48000 && (
+          <p className="field-msg">Heavier than a typical legal payload (about 45,000 lb on an 80,000 lb truck). Planned as entered.</p>
+        )}
       </div>
 
       <label className="hos">
@@ -202,6 +216,9 @@ export function TripForm({ onClose }: { onClose?: () => void }) {
           </button>
         )}
       </div>
+      {!busy && (!s.origin || !s.destination) && (s.origin || s.destination) && (
+        <p className="field-msg go-hint">Choose {s.origin ? "a destination" : "an origin"} from the suggestions to plan the trip.</p>
+      )}
 
       {!s.origin && !s.destination && (
         <section className="demos" aria-label="Example trips">

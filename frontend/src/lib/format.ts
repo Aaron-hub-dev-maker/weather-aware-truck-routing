@@ -26,6 +26,13 @@ export function shortClock(iso: string | Date): string {
   return shortFmt.format(typeof iso === "string" ? new Date(iso) : iso);
 }
 
+/** "Tue 6:08 AM–6:55 AM", or with both weekdays when the span crosses midnight. */
+export function clockSpan(a: string | Date, b: string | Date): string {
+  const da = typeof a === "string" ? new Date(a) : a;
+  const db = typeof b === "string" ? new Date(b) : b;
+  return `${clock(da)}–${da.toDateString() === db.toDateString() ? shortClock(db) : clock(db)}`;
+}
+
 export function tzName(): string {
   return tzFmt.formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? "";
 }

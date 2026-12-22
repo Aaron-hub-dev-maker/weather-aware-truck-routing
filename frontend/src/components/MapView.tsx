@@ -110,6 +110,9 @@ export function MapView() {
   const heatBuffer = useRef<ImageData | null>(null);
   const heatOf = useRef<Heatmap | null>(null);
   const shownLayer = useRef(useStore.getState().layer);
+  const lastPaint = useRef<{ hour: number; layer: string; tick: number } | null>(null);
+  const stopPopup = useRef<maplibregl.Popup | null>(null);
+  const mapWidth = useRef(0); // cached: reading layout every frame would force reflows
   const [heatTick, bumpHeat] = useState(0);
   const [ready, setReady] = useState(false);
 
@@ -149,6 +152,8 @@ export function MapView() {
     mapRef.current = map;
     // Exposed for end-to-end tests and debugging (read-only use).
     (window as unknown as { __map?: MLMap }).__map = map;
+    mapWidth.current = container.current!.clientWidth;
+    map.on("resize", () => (mapWidth.current = map.getContainer().clientWidth));
     map.on("error", (e) => console.warn("map error:", e.error?.message ?? e));
     popup.current = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12, maxWidth: "260px", className: "cp-popup" });
 
@@ -285,6 +290,14 @@ export function MapView() {
         useStore.getState().setHoverCp(null);
         map.getCanvas().style.cursor = "";
       });
+      // touch screens have no hover: a tap on a checkpoint opens its popup,
+      // a tap anywhere else closes it
+      map.on("click", (e) => {
+        const hit = map.getLayer("cp-circle") ? map.queryRenderedFeatures(e.point, { layers: ["cp-circle"] })[0] : undefined;
+        const idx = hit?.properties?.idx as number | undefined;
+        if (idx != null) useStore.getState().setHoverCp(idx);
+        else if (window.matchMedia?.("(hover: none)").matches) useStore.getState().setHoverCp(null);
+      });
       setReady(true);
     });
     return () => {
@@ -334,6 +347,27 @@ export function MapView() {
     if (!map || !ready || !routes.length) return;
     const b = bounds(routes);
     map.fitBounds(b, { padding: fitPadding(map), duration: 900, maxZoom: 10 });
+  }, [routes, ready]);
+
+  // ---- re-frame the routes when the window changes size a lot -----------
+  useEffect(() => {
+    const map = mapRef.current;
+    const el = container.current;
+    if (!map || !ready || !el || !routes.length || typeof ResizeObserver === "undefined") return;
+    let size = [el.clientWidth, el.clientHeight];
+    let timer = 0;
+    const ro = new ResizeObserver(() => {
+      const [w, h] = [el.clientWidth, el.clientHeight];
+      if (Math.abs(w - size[0]) < size[0] * 0.15 && Math.abs(h - size[1]) < size[1] * 0.15) return;
+      size = [w, h];
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => map.fitBounds(bounds(routes), { padding: fitPadding(map), duration: 600, maxZoom: 10 }), 250);
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(timer);
+    };
   }, [routes, ready]);
 
   // ---- route lines, coloured by checkpoint risk ------------------------
@@ -531,10 +565,45 @@ export function MapView() {
       const el = document.createElement("div");
       el.className = `stop-marker stop-${st.kind}`;
       el.textContent = st.kind === "rest" ? "10h" : "30m";
-      el.title = `${st.kind === "rest" ? "10-hour rest" : "30-minute break"} · mile ${Math.round(st.mile)} · ${clock(st.start)} → ${clock(st.end)}`;
+      const text = `${st.kind === "rest" ? "10-hour rest" : "30-minute break"} · mile ${Math.round(st.mile)} · ${clock(st.start)} → ${clock(st.end)}`;
+      el.title = text;
+      el.setAttribute("role", "button");
+      el.setAttribute("tabindex", "0");
+      el.setAttribute("aria-label", `Hours-of-Service stop: ${text}`);
+      // a title can't be read on touch: tapping (or Enter) shows it as a popup
+      const show = (ev: Event) => {
+        ev.stopPropagation();
+        stopPopup.current ??= new maplibregl.Popup({ closeButton: false, offset: 14, maxWidth: "240px", className: "cp-popup" });
+        const box = document.createElement("div");
+        box.className = "pop-eta";
+        box.textContent = text;
+        stopPopup.current.setLngLat([st.lon, st.lat]).setDOMContent(box).addTo(map);
+      };
+      el.addEventListener("click", show);
+      el.addEventListener("keydown", (ev) => (ev.key === "Enter" || ev.key === " ") && show(ev));
       stopMarkers.current.push(new maplibregl.Marker({ element: el }).setLngLat([st.lon, st.lat]).addTo(map));
     }
   }, [routes, selectedId, ready]);
+
+  // ---- a route picked from the cards: bring it into view if it's off-screen
+  const seen = useRef<{ routes: RouteDTO[]; id: string | null }>({ routes: [], id: null });
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const prev = seen.current;
+    seen.current = { routes, id: selectedId };
+    // a new plan is framed by the fit above; only react to a change of route
+    if (prev.routes !== routes || !selectedId || prev.id === selectedId) return;
+    const r = routes.find((x) => x.id === selectedId);
+    if (!r) return;
+    const view = map.getBounds();
+    const g = r.geometry;
+    const every = Math.max(1, Math.floor(g.length / 80));
+    let inside = 0;
+    let n = 0;
+    for (let i = 0; i < g.length; i += every, n++) if (view.contains(g[i] as [number, number])) inside++;
+    if (inside / n < 0.6) map.fitBounds(bounds([r]), { padding: fitPadding(map), duration: 900, maxZoom: 10 });
+  }, [selectedId, routes, ready]);
 
   // ---- fly to a checkpoint picked in the table --------------------------
   useEffect(() => {
@@ -603,7 +672,13 @@ export function MapView() {
         if (map.getLayer("heat")) map.setPaintProperty("heat", "raster-opacity", HEAT_OPACITY);
       }, 190);
     }
-    if (showHeatmap && h && heatCanvas.current && heatSmall.current && heatBuffer.current && map.getSource("heat")) {
+    // While playing, the field is repainted every 0.04 forecast hours (~2.4
+    // minutes of weather) rather than every frame: the blend is still smooth,
+    // and the canvas is re-uploaded to the GPU only when it was repainted.
+    const lp = lastPaint.current;
+    const stale = !lp || lp.layer !== shownLayer.current || lp.tick !== heatTick || !playing || Math.abs(lp.hour - hour) >= 0.04;
+    if (stale && showHeatmap && h && heatCanvas.current && heatSmall.current && heatBuffer.current && map.getSource("heat")) {
+      lastPaint.current = { hour, layer: shownLayer.current, tick: heatTick };
       paintHeatmap(h, shownLayer.current, hour, heatBuffer.current.data);
       heatSmall.current.getContext("2d")!.putImageData(heatBuffer.current, 0, 0);
       const big = heatCanvas.current;
@@ -615,10 +690,13 @@ export function MapView() {
       const src = map.getSource("heat") as maplibregl.CanvasSource;
       src.play();
       map.triggerRepaint();
-      if (!playing) map.once("render", () => src.pause());
+      map.once("render", () => src.pause());
     }
     const secs = hour * 3600;
     const seen = new Set<string>();
+    const dest = useStore.getState().destination;
+    const destPx = dest ? map.project([dest.lon, dest.lat]) : null;
+    const badges: { x: number; y: number }[] = [];
     const st = useStore.getState();
     const selCps = selectedCheckpoints({ plan: st.plan, selectedId, interval: st.interval });
     for (const r of routes) {
@@ -640,6 +718,13 @@ export function MapView() {
       el.classList.toggle("is-hidden", hour === 0);
       el.classList.toggle("is-parked", p.parked);
       el.classList.toggle("is-arrived", p.arrived);
+      // keep labels readable where trucks bunch up (a shared rest stop, the
+      // destination): the selected truck's callout wins, then the first badge
+      const px = map.project([p.lon, p.lat]);
+      const isSelected = r.id === selectedId;
+      const crowded = !isSelected && (p.parked || p.arrived) && badges.some((b) => Math.abs(b.x - px.x) < 64 && Math.abs(b.y - px.y) < 26);
+      el.classList.toggle("no-badge", crowded);
+      if (isSelected || ((p.parked || p.arrived) && !crowded)) badges.push({ x: px.x, y: px.y });
       el.title = `Route ${r.id} at T+${hour.toFixed(1)}h · mile ${Math.round(p.mile)}${p.arrived ? " (arrived)" : p.parked ? " (HOS stop)" : ""}`;
       if (isSel) {
         // Weather the selected truck is driving through right now: the
@@ -655,7 +740,19 @@ export function MapView() {
         const status = p.arrived ? "Arrived" : p.parked ? "HOS stop" : cp?.level ? LEVEL_LABEL[cp.level] : "En route";
         const wind = cp?.conditions && !p.arrived ? ` · ${cp.conditions.wind_mph.toFixed(0)} mph` : "";
         el.style.setProperty("--c", cp?.level && !p.arrived ? LEVEL_COLOR[cp.level] : "#2dd4bf");
-        el.querySelector(".t-callout")!.textContent = `mi ${Math.round(p.mile)} · ${status}${wind}`;
+        const place = p.arrived && dest ? ` · ${dest.label.split(",")[0]}` : "";
+        el.querySelector(".t-callout")!.textContent = `mi ${Math.round(p.mile)} · ${status}${place}${wind}`;
+        // near the destination the callout goes below the truck, clear of the
+        // place tag; once arrived it names the place and the tag steps aside
+        const nearEnd = !!destPx && Math.hypot(destPx.x - px.x, destPx.y - px.y) < 90;
+        el.classList.toggle("callout-below", nearEnd);
+        // only the destination marker changes (a class on the whole map
+        // would restyle every marker and stall the frame)
+        const destEl = markers.current.find((m) => m.getElement().classList.contains("endpoint-destination"))?.getElement();
+        if (destEl && destEl.classList.contains("is-reached") !== p.arrived) destEl.classList.toggle("is-reached", p.arrived);
+        // and never past the left or right edge of the map
+        el.classList.toggle("callout-left", px.x < 110);
+        el.classList.toggle("callout-right", px.x > mapWidth.current - 110);
       }
     }
     for (const [id, m] of trucks.current) {
@@ -683,6 +780,13 @@ export function MapView() {
     const cp = selectedCheckpoints({ plan: s.plan, selectedId, interval })[hoverCp];
     if (!cp) return;
     map.setFeatureState({ source: "checkpoints", id: hoverCp }, { hover: true });
+    // The panel floats over the map's left side on desktop: a checkpoint near
+    // it gets a popup that opens to its right instead of under the panel.
+    const panel = document.querySelector<HTMLElement>(".panel")?.getBoundingClientRect();
+    const mapBox = map.getContainer().getBoundingClientRect();
+    const x = map.project([cp.lon, cp.lat]).x + mapBox.left;
+    const overlaps = !!panel && panel.right < mapBox.left + mapBox.width * 0.6 && panel.top < mapBox.bottom && panel.bottom > mapBox.top;
+    popup.current!.options.anchor = overlaps && x < panel!.right + 280 ? "left" : undefined;
     popup.current!.setLngLat([cp.lon, cp.lat]).setHTML(checkpointHtml(cp, selectedId)).addTo(map);
   }, [hoverCp, selectedId, interval, ready]);
 

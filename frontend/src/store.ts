@@ -17,6 +17,16 @@ import type {
 export type Status = "idle" | "loading" | "ready" | "error";
 export type Stage = "routing" | "weather" | "analysis" | "advisor" | "heatmap";
 
+/** The trip a plan was made for: the ticket shows it, and "Back to results"
+ * puts it back in the form, whatever was edited since. */
+export interface TripSnapshot {
+  origin: Place;
+  destination: Place;
+  departure: string; // datetime-local value
+  loadLb: number;
+  hos: boolean;
+}
+
 export interface PlanState {
   routes: RouteDTO[];
   provider: string | null;
@@ -28,6 +38,7 @@ export interface PlanState {
   heatmapNote: string | null;
   timings: Record<string, number> | null;
   loadLb: number; // the load the current plan was computed for
+  trip: TripSnapshot | null;
 }
 
 const emptyPlan: PlanState = {
@@ -41,7 +52,10 @@ const emptyPlan: PlanState = {
   heatmapNote: null,
   timings: null,
   loadLb: 0,
+  trip: null,
 };
+
+const NO_FIELD = "The 48-hour forecast didn't arrive because planning stopped early.";
 
 function nextHour(): Date {
   const d = new Date();
@@ -72,6 +86,7 @@ interface Store {
   plan: PlanState;
   run: () => Promise<void>;
   cancel: () => void;
+  restoreTrip: () => void;
 
   // view
   selectedId: string | null;
@@ -129,6 +144,11 @@ export const useStore = create<Store>((set, get) => ({
     }
   },
 
+  restoreTrip: () => {
+    const t = get().plan.trip;
+    if (t) set({ origin: t.origin, destination: t.destination, departure: t.departure, loadLb: t.loadLb, hos: t.hos });
+  },
+
   run: async () => {
     const { origin, destination, departure, loadLb, hos } = get();
     if (!origin || !destination) {
@@ -148,7 +168,7 @@ export const useStore = create<Store>((set, get) => ({
       stage: "routing",
       stagesDone: [],
       error: null,
-      plan: { ...emptyPlan, loadLb },
+      plan: { ...emptyPlan, loadLb, trip: { origin, destination, departure, loadLb, hos } },
       selectedId: null,
       hour: 0,
       playing: false,
@@ -157,6 +177,14 @@ export const useStore = create<Store>((set, get) => ({
     const query = toQuery({ origin, destination, departure: dep, loadLb, hos });
     window.history.replaceState(null, "", query);
 
+    // a failed plan stops every "loading" hint, keeping whatever did arrive
+    const fail = (error: string) =>
+      set((st) => ({
+        status: "error",
+        stage: null,
+        error,
+        plan: st.plan.routes.length && !st.plan.heatmap && !st.plan.heatmapNote ? { ...st.plan, heatmapNote: NO_FIELD } : st.plan,
+      }));
     const done = (s: Stage) => set((st) => ({ stagesDone: st.stagesDone.includes(s) ? st.stagesDone : [...st.stagesDone, s] }));
     try {
       for await (const ev of planTrip(
@@ -206,12 +234,11 @@ export const useStore = create<Store>((set, get) => ({
       }
       if (!ctrl.signal.aborted && get().status === "loading") {
         // the stream ended without "done": the connection dropped mid-plan
-        set({ status: "error", stage: null, error: "The connection to the routing server was interrupted. Please try again." });
+        fail("The connection to the routing server was interrupted. Please try again.");
       }
     } catch (e) {
       if ((e as Error).name === "AbortError" || ctrl.signal.aborted) return;
-      const msg = e instanceof ApiError ? e.message : "Something went wrong while planning this trip.";
-      set({ status: "error", stage: null, error: msg });
+      fail(e instanceof ApiError ? e.message : "Something went wrong while planning this trip.");
     } finally {
       if (controller === ctrl) controller = null;
     }

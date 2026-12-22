@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
 import { RAMPS, rampCss } from "../lib/palette";
 import { clock } from "../lib/format";
@@ -25,11 +25,20 @@ const LAYERS: { id: HeatLayer; label: string }[] = [
  * departure on the left, local midnights named for their day. */
 const Ruler = memo(function Ruler({ start, span, lat, lon }: { start: Date; span: number; lat: number; lon: number }) {
   const nights = useMemo(() => nightSpans(start, span, lat, lon), [start, span, lat, lon]);
-  const narrow = useMemo(() => window.matchMedia?.("(max-width: 640px)").matches ?? false, []);
-  const ticks = useMemo(() => rulerTicks(start, span, narrow ? 0.3 : 0.12), [start, span, narrow]);
+  // labels are placed in real pixels, so they never collide at any dock width
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(600);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setWidth(Math.round(el.clientWidth) || 600));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const ticks = useMemo(() => rulerTicks(start, span, width), [start, span, width]);
   const pct = (h: number) => `${(h / span) * 100}%`;
   return (
-    <div className="ruler" aria-hidden>
+    <div className="ruler" aria-hidden ref={ref}>
       {nights.map(([a, b], i) => (
         <span key={i} className="night" style={{ left: pct(a), width: pct(b - a) }} />
       ))}
@@ -68,6 +77,19 @@ export function TimeScrubber() {
   const show = useStore((s) => s.showHeatmap);
   const setShow = useStore((s) => s.setShowHeatmap);
   const raf = useRef<number | null>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  // the map's bottom-right controls sit above the dock, whatever its height
+  useEffect(() => {
+    const el = dockRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const ro = new ResizeObserver(() => root.style.setProperty("--dock-h", `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty("--dock-h");
+    };
+  }, []);
   const max = heatmap ? heatmap.hours - 1 : 48;
   const end = playEnd(routes, max);
   const zoom = useStore((s) => s.zoom);
@@ -103,7 +125,7 @@ export function TimeScrubber() {
   }, [routes, selectedId]);
 
   return (
-    <div className="dock" aria-label="Forecast time controls">
+    <div className="dock" aria-label="Forecast time controls" ref={dockRef}>
       <div className="dock-row">
         <button
           className="play"
@@ -135,7 +157,7 @@ export function TimeScrubber() {
             className="range range-time"
             min={0}
             max={span}
-            step={playing ? "any" : 0.25}
+            step="any"
             value={hour}
             disabled={!heatmap}
             aria-label="Forecast hour after departure"
@@ -143,6 +165,23 @@ export function TimeScrubber() {
             onChange={(e) => {
               setPlaying(false);
               setHour(Number(e.target.value));
+            }}
+            onKeyDown={(e) => {
+              // quarter-hour steps from the keyboard; the value itself stays
+              // continuous so a paused or finished Play isn't snapped
+              const q = Math.round(hour * 4) / 4;
+              const to =
+                e.key === "ArrowRight" || e.key === "ArrowUp" ? (q > hour + 1e-6 ? q : q + 0.25)
+                : e.key === "ArrowLeft" || e.key === "ArrowDown" ? (q < hour - 1e-6 ? q : q - 0.25)
+                : e.key === "PageUp" ? q + 1
+                : e.key === "PageDown" ? q - 1
+                : e.key === "Home" ? 0
+                : e.key === "End" ? span
+                : null;
+              if (to == null) return;
+              e.preventDefault();
+              setPlaying(false);
+              setHour(Math.max(0, Math.min(span, to)));
             }}
             style={{ "--fill": `${Math.min(100, (hour / span) * 100)}%` } as React.CSSProperties}
           />
@@ -182,7 +221,7 @@ export function TimeScrubber() {
             Off
           </button>
         </div>
-        <div className="ramp">
+        <div className={`ramp${show ? "" : " is-off"}`} title={show ? undefined : "Heatmap off"}>
           <div className="ramp-bar" style={{ background: rampCss(layer) }} />
           <div className="ramp-ticks">
             {ramp.ticks.map((t) => (

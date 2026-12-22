@@ -27,15 +27,23 @@ const dayFmt = new Intl.DateTimeFormat("en-US", { weekday: "short" });
 const hourFmt = new Intl.DateTimeFormat("en-US", { hour: "numeric" });
 const leadFmt = new Intl.DateTimeFormat("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" });
 
+/** Rough rendered width of a ruler label (10.5 px Overpass, bold for days). */
+export function labelWidth(text: string): number {
+  return text.length * 6.4 + 4;
+}
+
+const GAP_PX = 8; // clear space between two labels
+
 /**
- * Ticks for a ruler that starts at ``start`` and spans ``span`` hours. The
- * departure gets a lead label ("Tue 7 PM"); after it, ticks fall on whole
- * local hours that are multiples of the step, and each local midnight is a
- * major tick named for its day. A label too close to the departure's is
- * dropped so the two don't overlap (a midnight wins over the departure);
- * ``crowdFrac`` is that distance as a share of the ruler's width.
+ * Ticks for a ruler that starts at ``start``, spans ``span`` hours and is
+ * ``widthPx`` wide. The departure gets a lead label ("Tue 7 PM"); after it,
+ * ticks fall on whole local hours that are multiples of the step, and each
+ * local midnight is a major tick named for its day. Labels are then placed by
+ * priority (midnights, the departure, then hours) and any label that would
+ * overlap one already placed, or run off the right end, keeps its tick but
+ * loses its text, so the ruler stays readable at any width.
  */
-export function rulerTicks(start: Date, span: number, crowdFrac = 0.12): Tick[] {
+export function rulerTicks(start: Date, span: number, widthPx = 600): Tick[] {
   const step = tickStep(span);
   const t0 = start.getTime();
   const lead = start.getMinutes() === 0 ? `${dayFmt.format(start)} ${hourFmt.format(start)}` : leadFmt.format(start);
@@ -44,17 +52,26 @@ export function rulerTicks(start: Date, span: number, crowdFrac = 0.12): Tick[] 
   t.setMinutes(0, 0, 0);
   if (t.getTime() <= t0) t.setHours(t.getHours() + 1);
   while (t.getHours() % step !== 0) t.setHours(t.getHours() + 1);
-  const crowd = span * crowdFrac; // labels nearer than this to the departure collide
   for (; ; t.setHours(t.getHours() + step)) {
     const h = (t.getTime() - t0) / 3_600_000;
     if (h > span + 1e-9) break;
     const midnight = t.getHours() === 0;
-    if (midnight) {
-      if (h < crowd) ticks[0].label = "";
-      ticks.push({ h, label: dayFmt.format(t), kind: "major" });
-    } else {
-      ticks.push({ h, label: h < crowd ? "" : hourFmt.format(t), kind: "minor" });
-    }
+    ticks.push({ h, label: midnight ? dayFmt.format(t) : hourFmt.format(t), kind: midnight ? "major" : "minor" });
+  }
+  // the label's extent in px: the departure reads rightwards from its tick,
+  // the others are centred on theirs
+  const extent = (k: Tick): [number, number] => {
+    const x = (k.h / span) * widthPx;
+    const w = labelWidth(k.label);
+    return k.kind === "lead" ? [x - 2, x - 2 + w] : [x - w / 2, x + w / 2];
+  };
+  const placed: [number, number][] = [];
+  const rank = { major: 0, lead: 1, minor: 2 } as const;
+  for (const k of [...ticks].sort((a, b) => rank[a.kind] - rank[b.kind] || a.h - b.h)) {
+    const [l, r] = extent(k);
+    const fits = r <= widthPx + 6 && placed.every(([pl, pr]) => r + GAP_PX <= pl || l >= pr + GAP_PX);
+    if (fits) placed.push([l, r]);
+    else k.label = "";
   }
   return ticks;
 }

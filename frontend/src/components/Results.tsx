@@ -1,8 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { selectedCheckpoints, useStore } from "../store";
 import { LEVEL_COLOR, LEVEL_LABEL, LEVEL_RANK } from "../lib/palette";
-import { clock, duration, miles, shortClock, tzName, weatherText } from "../lib/format";
+import { clock, clockSpan, duration, miles, tzName, weatherText } from "../lib/format";
 import { INTERVALS, LEVELS, type CheckpointDTO, type Level, type RouteDTO, type RouteRisk } from "../lib/types";
 import { RoadShields } from "./RoadShield";
 
@@ -41,7 +41,22 @@ export function RiskStrip({ route, cps, scaleMi }: { route: RouteDTO; cps: Check
 
 function MilesByLevel({ risk }: { risk: RouteRisk }) {
   const shown = LEVELS.filter((l) => l !== "low" && risk.miles_by_level[l] > 0);
-  if (!shown.length) return <span className="clear">Clear the whole way</span>;
+  const unknown = Math.round(risk.unknown_mi);
+  const gap = unknown > 0 && (
+    <span className="mbl-unknown" title="No forecast was available for these checkpoints">
+      <i />
+      {unknown} mi no forecast
+    </span>
+  );
+  if (!shown.length)
+    return gap ? (
+      <span className="mbl">
+        <span className="clear">Otherwise clear</span>
+        {gap}
+      </span>
+    ) : (
+      <span className="clear">Clear the whole way</span>
+    );
   return (
     <span className="mbl">
       {shown
@@ -52,6 +67,7 @@ function MilesByLevel({ risk }: { risk: RouteRisk }) {
             {Math.round(risk.miles_by_level[l])} mi {LEVEL_LABEL[l]}
           </span>
         ))}
+      {gap}
     </span>
   );
 }
@@ -95,6 +111,7 @@ export function RouteCards() {
   const select = useStore((s) => s.select);
   const hoverRouteId = useStore((s) => s.hoverRouteId);
   const setHoverRoute = useStore((s) => s.setHoverRoute);
+  const failed = useStore((s) => s.status === "error");
   const analysis = plan.intervals?.[String(interval)];
   const rec = analysis?.recommendation;
   const fastest = useMemo(() => Math.min(...plan.routes.map((r) => r.travel_s)), [plan.routes]);
@@ -109,12 +126,13 @@ export function RouteCards() {
         const risk = analysis?.routes[id];
         const cps = plan.checkpoints && risk ? risk.indices.map((i) => plan.checkpoints![id][i]) : [];
         const isRec = rec?.recommended_id === id;
+        const recWord = rec?.blocked ? "Least risky" : "Recommended";
         const reason = rec?.reasons.find((x) => x.other_id === id);
         return (
           <div key={id} role="listitem">
             <button
               type="button"
-              aria-label={`Route ${id} ${r.name}${isRec ? ", recommended" : ""}`}
+              aria-label={`Route ${id} ${r.name}${isRec ? `, ${recWord.toLowerCase()}` : ""}`}
               className={`lane ${selectedId === id ? "is-selected" : ""} ${hoverRouteId === id ? "is-hover" : ""}`}
               style={{ animationDelay: `${rank * 50}ms` }}
               onClick={() => select(id)}
@@ -125,17 +143,17 @@ export function RouteCards() {
               <span className="lane-top">
                 <span className="lane-id">{id}</span>
                 <span className="lane-roads">{r.roads.length ? <RoadShields roads={r.roads} /> : <span className="lane-name">{r.name}</span>}</span>
-                {isRec ? <span className="tag-rec">Recommended</span> : rec ? <span className="lane-rank">#{rank + 1}</span> : null}
+                {isRec ? <span className="tag-rec">{recWord}</span> : rec ? <span className="lane-rank">#{rank + 1}</span> : null}
               </span>
               <span className="lane-figs">
                 <b className="num">{duration(r.travel_s)}</b>
                 <span className="num">{miles(r.distance_mi)}</span>
                 {r.travel_s > fastest + 60 && <span className="num dim">+{duration(r.travel_s - fastest)}</span>}
-                <span className="lane-arrive">Arrive {shortClock(r.arrival)}</span>
+                <span className="lane-arrive">Arrive {clock(r.arrival)}</span>
               </span>
               <RiskStrip route={r} cps={cps} scaleMi={longest} />
               <span className="lane-foot">
-                {risk ? <MilesByLevel risk={risk} /> : <span className="dim">Sampling weather…</span>}
+                {risk ? <MilesByLevel risk={risk} /> : <span className="dim">{failed ? "No weather: planning stopped early" : "Sampling weather…"}</span>}
                 {risk && <LevelPill level={risk.max_level} small />}
               </span>
               {!isRec && reason && <span className="lane-why">Not chosen: {notChosen(rec!.recommended_id, reason, r.travel_s - fastestOf(plan.routes, rec!.recommended_id))}</span>}
@@ -161,7 +179,9 @@ export function RecommendationBanner() {
     <div className={`verdict ${rec.blocked ? "is-blocked" : ""}`} role="status" aria-live="polite">
       <div className="sign">
         <div className="sign-inner">
-          <span className="sign-kicker">Recommended · sampled every {interval} mi</span>
+          <span className="sign-kicker">
+            {rec.blocked ? "Least risky · no route is safe" : "Recommended"} · sampled every {interval} mi
+          </span>
           <span className="sign-main">
             <span className="sign-route">Route {rec.recommended_id}</span>
             {r && <RoadShields roads={r.roads} size={26} />}
@@ -171,7 +191,7 @@ export function RecommendationBanner() {
           </span>
           {r && (
             <span className="sign-sub num" title={`Times shown in ${tzName()}`}>
-              Arrive {shortClock(r.arrival)} · {miles(r.distance_mi)} · {duration(r.travel_s)}
+              Arrive {clock(r.arrival)} · {miles(r.distance_mi)} · {duration(r.travel_s)}
             </span>
           )}
         </div>
@@ -214,34 +234,56 @@ export function DepartureAdvisor() {
   const setDeparture = useStore((s) => s.setDeparture);
   const run = useStore((s) => s.run);
   const busy = useStore((s) => s.status === "loading");
+  const [active, setActive] = useState<number | null>(null);
   if (!advisor || advisor.options.length < 2) return null;
-  const score = (o: (typeof advisor.options)[number]) => o.no_travel_mi * 4 + o.severe_mi * 3 + o.high_mi * 2 + o.moderate_mi * 0.5;
-  const maxScore = Math.max(1, ...advisor.options.map(score));
+  const opts = advisor.options;
+  const score = (o: (typeof opts)[number]) => o.no_travel_mi * 4 + o.severe_mi * 3 + o.high_mi * 2 + o.moderate_mi * 0.5;
+  const maxScore = Math.max(1, ...opts.map(score));
   const sug = advisor.suggestion;
   const replan = (iso: string) => {
     setDeparture(toLocalValue(iso));
     void run();
   };
+  // one Tab stop for the whole row of bars; arrow keys move between hours
+  const sugIdx = sug ? opts.findIndex((o) => o.shift_h === sug.shift_h) : -1;
+  const focusIdx = active ?? (sugIdx > 0 ? sugIdx : 1);
+  const describe = (o: (typeof opts)[number]) => {
+    const parts = [`${Math.round(o.severe_mi + o.no_travel_mi)} mi Severe or worse`, `${Math.round(o.high_mi)} mi High`, `${Math.round(o.moderate_mi)} mi Moderate`];
+    return `Leave ${clock(o.departure)}${o.shift_h === 0 ? " (as planned)" : ""}: Route ${o.route_id}, worst ${LEVEL_LABEL[o.max_level]} · ${parts.join(" · ")}`;
+  };
+  const now = opts[0];
+  const allBad = !sug && (now.max_level === "severe" || now.max_level === "no_travel");
   return (
     <section aria-labelledby="advisor-h" className="section">
       <h3 id="advisor-h">Departure window</h3>
-      <p className="section-note">Weather on the best route if you leave later. Pick an hour to re-plan.</p>
+      <p className="section-note">Weather on the best route if you leave later than planned (sampled every {advisor.interval_mi} mi). Pick an hour to re-plan.</p>
       <div className="bars" role="group" aria-label="Risk of the best route by departure hour; select a bar to re-plan">
-        {advisor.options.map((o) => (
+        {opts.map((o, i) => (
           <button
             key={o.shift_h}
             type="button"
             disabled={busy || o.shift_h === 0}
+            tabIndex={i === focusIdx ? 0 : -1}
             onClick={() => replan(o.departure)}
-            aria-label={`Leave ${clock(o.departure)}: Route ${o.route_id}, ${Math.round(o.severe_mi + o.no_travel_mi)} miles Severe or worse, ${Math.round(o.high_mi)} miles High`}
-            title={`Leave ${clock(o.departure)} → Route ${o.route_id} · ${Math.round(o.severe_mi + o.no_travel_mi)} mi Severe+ · ${Math.round(o.high_mi)} mi High`}
+            onFocus={() => setActive(i)}
+            onKeyDown={(e) => {
+              const step = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
+              const to = e.key === "Home" ? 1 : e.key === "End" ? opts.length - 1 : step ? Math.min(opts.length - 1, Math.max(1, i + step)) : -1;
+              if (to < 0) return;
+              e.preventDefault();
+              ((e.currentTarget.parentElement?.children[to] as HTMLElement | undefined) ?? null)?.focus();
+            }}
+            aria-label={describe(o)}
+            title={describe(o)}
             className={`${sug?.shift_h === o.shift_h ? "is-best" : ""} ${o.shift_h === 0 ? "is-now" : ""}`}
-            style={{ height: `${12 + (score(o) / maxScore) * 88}%`, ["--c" as string]: LEVEL_COLOR[o.max_level], animationDelay: `${o.shift_h * 12}ms` }}
-          />
+            style={{ ["--c" as string]: LEVEL_COLOR[o.max_level], ["--h" as string]: `${12 + (score(o) / maxScore) * 88}%`, animationDelay: `${o.shift_h * 12}ms` }}
+          >
+            <i />
+          </button>
         ))}
       </div>
       <div className="bars-axis">
-        <span>now</span>
+        <span>as planned</span>
         <span>+12 h</span>
         <span>+24 h</span>
       </div>
@@ -249,11 +291,13 @@ export function DepartureAdvisor() {
         <div className="advice">
           <span>{sug.message}</span>
           <button className="btn-quiet" disabled={busy} onClick={() => replan(sug.departure)}>
-            Leave {shortClock(sug.departure)}
+            Leave {clock(sug.departure)}
           </button>
         </div>
+      ) : allBad ? (
+        <p className="section-note is-warn">No departure in the next 24 h avoids this weather: every hour is as risky as leaving as planned.</p>
       ) : (
-        <p className="section-note">Leaving now is as safe as any time in the next 24 h.</p>
+        <p className="section-note">Leaving as planned is as safe as any time in the next 24 h.</p>
       )}
     </section>
   );
@@ -286,19 +330,28 @@ export function CheckpointList() {
         <ul className="hazards">
           {risk.hazards.map((h, i) => (
             <li key={i} style={{ "--c": LEVEL_COLOR[h.level] } as React.CSSProperties}>
-              <b>{LEVEL_LABEL[h.level]}</b> miles {Math.round(h.start_mile)}–{Math.round(h.end_mile)} · {shortClock(h.eta_start)}–{shortClock(h.eta_end)}
+              <b>{LEVEL_LABEL[h.level]}</b> miles {Math.round(h.start_mile)}–{Math.round(h.end_mile)} · {clockSpan(h.eta_start, h.eta_end)}
             </li>
           ))}
         </ul>
       )}
-      <div className="cp-list" role="table" aria-label={`Route ${route.id} checkpoints`} onMouseLeave={() => s.setHoverCp(null)}>
+      {/* keyed by route: a newly selected route's table starts at its first row */}
+      <div key={route.id} className="cp-list" role="table" aria-label={`Route ${route.id} checkpoints`} onMouseLeave={() => s.setHoverCp(null)}>
         <div className="cp-row cp-head" role="row">
           <span role="columnheader">Mile</span>
           <span role="columnheader">ETA {tzName()}</span>
-          <span role="columnheader" className="r">Wind</span>
-          <span role="columnheader" className="r">Rain</span>
-          <span role="columnheader" className="r">Snow</span>
-          <span role="columnheader" className="r">Risk</span>
+          <span role="columnheader" className="r" aria-label="Wind, mph">
+            Wind<small>mph</small>
+          </span>
+          <span role="columnheader" className="r" aria-label="Rain, inches per hour">
+            Rain<small>in/hr</small>
+          </span>
+          <span role="columnheader" className="r" aria-label="Snow, inches per hour">
+            Snow<small>in/hr</small>
+          </span>
+          <span role="columnheader" className="r">
+            Risk
+          </span>
         </div>
         {cps.map((cp, i) => {
           const c = cp.conditions;
@@ -321,6 +374,10 @@ export function CheckpointList() {
               onFocus={() => s.setHoverCp(i)}
               onClick={() => {
                 s.focusOn(cp.lon, cp.lat);
+                // stacked layouts: the map is far above the table, so bring it into view
+                const map = document.querySelector('[aria-label="Route map"]');
+                const box = map?.getBoundingClientRect();
+                if (map && box && (box.bottom < 80 || box.top > window.innerHeight - 80)) map.scrollIntoView({ behavior: "smooth", block: "start" });
                 const h = (Date.parse(cp.eta) - Date.parse(route.departure)) / 3_600_000;
                 s.setPlaying(false);
                 s.setHour(Math.max(0, Math.min(48, Math.round(h * 4) / 4)));
@@ -347,9 +404,9 @@ export function CheckpointList() {
               </span>
               {c ? (
                 <>
-                  {cell("wind", `${c.wind_mph.toFixed(0)} mph`)}
-                  {cell("rain", `${c.rain_in_hr.toFixed(2)}″`)}
-                  {cell("snow", `${c.snow_in_hr.toFixed(2)}″`)}
+                  {cell("wind", c.wind_mph.toFixed(0))}
+                  {cell("rain", c.rain_in_hr.toFixed(2))}
+                  {cell("snow", c.snow_in_hr.toFixed(2))}
                 </>
               ) : (
                 <span role="cell" className="r dim span3">
@@ -369,7 +426,7 @@ export function CheckpointList() {
           {route.stops.map((st, i) => (
             <span key={i}>
               {i > 0 && " · "}
-              {st.kind === "rest" ? "10 h rest" : "30 min break"} at mile {Math.round(st.mile)} ({shortClock(st.start)})
+              {st.kind === "rest" ? "10 h rest" : "30 min break"} at mile {Math.round(st.mile)} ({clock(st.start)})
             </span>
           ))}
         </p>

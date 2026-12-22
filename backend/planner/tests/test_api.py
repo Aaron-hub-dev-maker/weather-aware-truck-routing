@@ -274,3 +274,19 @@ def test_heatmap_and_checkpoints_carry_wind_direction(upstream):
     assert len(h["wdir"]) == len(h["risk"]) and 270 in h["wdir"]
     cp = d["analysis"]["checkpoints"]["A"][1]
     assert cp["conditions"]["wind_dir"] == 270
+
+
+def test_geocode_no_match_is_empty_not_an_error(mock_apis, settings):
+    # TomTom answers "nothing found" and the Photon fallback is unreachable
+    # (it refuses connections from some hosts): that is no results, not a 502
+    settings.TOMTOM_API_KEY = "test-key"
+    mock_apis.get(url__startswith="https://api.tomtom.com/search/").mock(return_value=httpx.Response(200, json={"results": []}))
+    mock_apis.get(url__startswith="https://photon.komoot.io/").mock(side_effect=httpx.ConnectError("refused"))
+    r = Client().get("/api/geocode?q=zzqxv")
+    assert r.status_code == 200 and r.json()["results"] == []
+
+
+def test_geocode_outage_message_hides_internals(mock_apis):
+    mock_apis.get(url__startswith="https://photon.komoot.io/").mock(side_effect=httpx.ConnectError("[Errno 111] refused"))
+    r = Client().get("/api/geocode?q=Denver")
+    assert r.status_code == 502 and "Errno" not in r.json()["error"]

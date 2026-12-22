@@ -10,8 +10,8 @@ found before moving on. Every bug listed below has a regression test.
 | Backend: domain logic (risk table, load rules, HOS, sampling, scoring, corridor) | pytest | ✅ |
 | Backend: providers (TomTom, OSRM, Open-Meteo, Photon/TomTom search) with mocked HTTP | pytest + respx | ✅ |
 | Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **120 tests** |
-| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **49 tests** |
-| End-to-end on the production build, desktop + mobile | Playwright | ✅ **23 scenarios** |
+| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **52 tests** |
+| End-to-end on the production build, desktop + mobile | Playwright | ✅ **27 scenarios** |
 | Live production (Vercel + Render, real APIs) | scripted + manual | ✅ |
 | Lint / types / build / dependency audit | ruff, tsc, vite, `npm audit` (0 vulnerabilities) | ✅ CI on every push |
 | Django production checks | `manage.py check --deploy` | ✅ clean |
@@ -244,6 +244,53 @@ tests check that the trip view is the default with the right slider range, that 
 window, and that returning to the trip view keeps the clock and playhead at its end. Screenshots on
 desktop and phone showed no overlapping labels. The long playback E2E test is marked slow, because on
 an 8 GB laptop it can exceed 60 s while the first wave of browsers starts.
+
+## Full walkthrough round (three QA agents)
+
+**Weather error first.** A user saw "Weather service unavailable (HTTP 502)". It reproduced on a coast-to-coast trip (Seattle → Miami): ~730 forecast locations over 9 days went past Open-Meteo's 600-a-minute free quota on Render's shared IP. The client retried the throttled source before failing over, and the relay gave up after 15 s on big requests, answering 502. Now:
+- any quota limit fails over to the other source at once;
+- requests carry 50 locations;
+- coarser snapping keeps long trips inside the budget;
+- the relay waits 25 s.
+
+The same trip now plans live in about 19 s, using 285 forecast points.
+
+**Then three agents went through the production build like human testers:** every control, desktop and phone, with screenshots. They covered three areas:
+- the trip form and planning flow
+- the results panel
+- the map and timeline
+
+They reported 49 findings; every confirmed one was fixed. The main ones:
+
+| Area | Problem found | Fix |
+|---|---|---|
+| Timeline | The night bands were drawn over the slider and swallowed clicks and drags in night hours: the real cause of "the bar isn't moving" | Bands shade the ruler only, and never take a click |
+| Timeline | Ruler labels collided on narrow docks; phones showed no hours | Labels are placed in real pixels, by priority |
+| Timeline | The thumb snapped away from the playhead after a pause | The value stays continuous; arrow keys step by ¼ h |
+| Map | On laptops, tablets and phones the dock covered the zoom buttons, scale and attribution | Those controls move up above the dock |
+| Map | Popups near the panel opened under it; nothing could be inspected on touch | Popups open away from the panel; tapping a checkpoint or a stop shows its details |
+| Map | Truck callouts covered the destination name and each other | Callouts go below near the destination, stay inside the map, and name the place on arrival; crowded tags are thinned |
+| Map | Play's frame rate halved with the heatmap on | The field repaints every 0.04 h while playing and uploads only when repainted |
+| Results | Table headers and columns didn't line up; pills and times were clipped on phones | One grid for the whole table (subgrid); units moved to the headers |
+| Results | Arrivals had no weekday ("Arrive 1:30 AM" for a next-day arrival) | Weekday on every arrival, stop and hazard time |
+| Results | A plan with no safe route still said "Recommended" | It says "Least risky · no route is safe" |
+| Results | The Departure window had 24 tab stops, tiny targets, and "now" for the planned departure | One tab stop with arrow keys, full-height targets, "as planned", and Moderate miles in each tooltip |
+| Form | After Edit trip, "Back to results" kept the edits, so the ticket and map no longer matched the results | Each plan keeps the trip it was made for; Back restores it |
+| Form | A load such as 42,150 lb silently blocked submit | Any whole number of pounds is accepted |
+| Form | No way to cancel a plan while it streamed | A Cancel button on the ticket |
+| Form | After a failure, cards still said "Sampling weather…" and there was no retry | Loading hints stop, and a "Try again" button appears |
+| Geocoding | A search with no matches showed "Search unavailable" (a 502) | An empty answer from TomTom stays empty when the fallback is unreachable; error text no longer leaks internals |
+
+**A regression caught while fixing.** The new truck-label code read layout every frame, and toggled a class on the whole map at arrival. An A/B run against the previous build showed 50–60 ms long tasks. Both were removed, and the probe then showed no long tasks.
+
+**Not changed, by design.**
+- Departure times are entered in the browser's time zone, like every other time in the app.
+- In the 48 h view, Play still drives the trip; the rest of the forecast is scrubbed by hand.
+
+Tests added:
+- backend: quota failover, relay timeout retries, long-trip location budget, geocode no-match and error text;
+- unit: ruler labels never overlap at any width, error phrasing, day-aware time spans;
+- E2E: the slider takes clicks everywhere, and Back to results discards unplanned edits.
 
 ## Known limits
 

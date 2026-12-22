@@ -1219,6 +1219,9 @@ button:disabled {
   color: #1f7a47;
   font-weight: 700;
 }
+.mbl-unknown i {
+  background: repeating-linear-gradient(45deg, #94a3b8 0 2px, #f1f5f9 2px 4px);
+}
 .lane-why {
   font-size: 12.5px;
   line-height: 1.4;
@@ -1286,26 +1289,44 @@ button:disabled {
   border-bottom: 1.5px solid var(--ink);
 }
 .bars button {
+  /* the whole column is the hit target; the bar is drawn inside it */
   flex: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  padding: 0;
   border: 0;
+  border-radius: 3px 3px 0 0;
+  background: transparent;
+  cursor: pointer;
+}
+.bars button:disabled {
+  cursor: default;
+}
+.bars button i {
+  display: block;
+  width: 100%;
+  height: var(--h);
+  min-height: 4px;
   border-radius: 3px 3px 0 0;
   background: var(--c);
   box-shadow: inset 0 0 0 1px rgba(19, 36, 46, 0.25);
   opacity: 0.85;
-  min-height: 4px;
   transform-origin: bottom;
   animation: grow-y 0.45s var(--ease) both;
+  animation-delay: inherit;
   transition: opacity 0.12s, transform 0.12s var(--ease);
 }
-.bars button:hover:not(:disabled) {
+.bars button:hover:not(:disabled) i {
   opacity: 1;
   transform: scaleY(1.06);
 }
-.bars button.is-now {
+.bars button.is-now i {
   opacity: 1;
   box-shadow: inset 0 0 0 1.5px var(--ink);
 }
-.bars button.is-best {
+.bars button.is-best i {
   opacity: 1;
   outline: 2.5px solid var(--route);
   outline-offset: 1px;
@@ -1318,6 +1339,7 @@ button:disabled {
 }
 .advice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -1328,6 +1350,13 @@ button:disabled {
   font-size: 13.5px;
   font-weight: 600;
   color: #6e0a42;
+}
+.advice .btn-quiet {
+  flex-shrink: 0;
+}
+.section-note.is-warn {
+  color: #8a1c1c;
+  font-weight: 600;
 }
 .hazards {
   display: grid;
@@ -1344,6 +1373,11 @@ button:disabled {
   font-size: 13px;
 }
 .cp-list {
+  /* one grid for the whole table (rows are subgrids), so every column lines
+     up with its header whatever a row's pill or time needs */
+  display: grid;
+  grid-template-columns: auto minmax(max-content, 1fr) auto auto auto auto;
+  align-content: start;
   max-height: 320px;
   overflow-y: auto;
   border: 1.5px solid var(--rule);
@@ -1352,10 +1386,11 @@ button:disabled {
   scrollbar-width: thin;
 }
 .cp-row {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 2.1rem minmax(5.6rem, 1fr) 3.4rem 2.7rem 2.7rem auto;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 6px;
+  column-gap: 8px;
   padding: 7px 10px;
   font-size: 12.5px;
   border-bottom: 1px solid var(--rule);
@@ -1377,6 +1412,18 @@ button:disabled {
 }
 .cp-row.is-hover {
   background: var(--route-soft);
+}
+.cp-head small {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+@media (max-width: 420px) {
+  .cp-row {
+    column-gap: 5px;
+    padding-inline: 8px;
+  }
 }
 .cp-head {
   position: sticky;
@@ -1599,9 +1646,11 @@ button:disabled {
   margin: 0 9px;
 }
 .night {
+  /* shades the ruler and ribbon only; never the slider, and never takes a click */
   position: absolute;
   top: 0;
-  height: 44px;
+  height: 30px;
+  pointer-events: none;
   background: repeating-linear-gradient(135deg, rgba(61, 125, 147, 0.13) 0 4px, rgba(61, 125, 147, 0.05) 4px 8px);
   border-radius: 3px;
 }
@@ -1725,6 +1774,13 @@ button:disabled {
   flex: 1;
   min-width: 170px;
 }
+.ramp {
+  transition: opacity 0.2s;
+}
+.ramp.is-off {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
 .ramp-bar {
   height: 8px;
   border-radius: 4px;
@@ -1748,9 +1804,7 @@ button:disabled {
   color: var(--muted);
 }
 @media (max-width: 640px) {
-  .tick.minor em {
-    display: none; /* departure and day labels only on phones */
-  }
+
   .readout {
     width: 78px;
   }
@@ -1864,6 +1918,32 @@ button:disabled {
   font: 800 9px/1.25 "Sep", "Overpass Variable", sans-serif;
   white-space: nowrap;
   pointer-events: none;
+}
+.truck-marker.no-badge::after {
+  display: none;
+}
+.truck-marker.is-selected.callout-below .t-callout {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+.truck-marker.is-selected.callout-left .t-callout {
+  left: -6px;
+  translate: 0 0;
+}
+.truck-marker.is-selected.callout-right .t-callout {
+  left: auto;
+  right: -6px;
+  translate: 0 0;
+}
+/* the arrived truck's callout names the destination, so its tag steps aside */
+.endpoint-destination.is-reached .endpoint-tag {
+  opacity: 0;
+}
+.endpoint-tag {
+  transition: opacity 0.2s;
+}
+.stop-marker {
+  cursor: pointer;
 }
 .truck-marker.is-parked:not(.is-selected)::after {
   content: "Stop";
@@ -2030,6 +2110,21 @@ button:disabled {
   margin-top: 5px;
   font-size: 11px;
   color: var(--muted);
+}
+
+/* where the dock reaches the right edge (laptops, tablets, phones), the zoom
+   buttons, scale and attribution move up above it instead of under it */
+@media (max-width: 1300px) {
+  .maplibregl-ctrl-bottom-right {
+    bottom: calc(var(--dock-h, 0px) + 22px);
+    transition: bottom 0.3s var(--ease);
+  }
+}
+/* finger-sized targets in the dock on touch screens */
+@media (pointer: coarse) {
+  .dock .seg button {
+    min-height: 36px;
+  }
 }
 
 /* maplibre chrome, restyled as atlas furniture */
@@ -2205,4 +2300,48 @@ button:disabled {
   .map-wrap.is-empty::after {
     display: none;
   }
+}
+
+/* ---------- QA round: small layout fixes ---------- */
+.alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.map-jump {
+  display: none;
+  justify-self: start;
+}
+@media (max-width: 900px) {
+  .map-jump {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+.go-hint {
+  margin-top: -4px;
+}
+.ticket:focus {
+  outline: none;
+}
+.ticket:focus-visible {
+  outline: 2.5px solid var(--route);
+  outline-offset: 2px;
+}
+.ticket-k {
+  user-select: none;
+}
+.place:focus-within {
+  position: relative;
+  z-index: 3; /* its suggestions open above the swap button */
+}
+.grade [role="cell"] {
+  white-space: nowrap; /* ".50–1.0" stays on one line */
+}
+.field:focus-visible {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--route) 35%, transparent);
 }
