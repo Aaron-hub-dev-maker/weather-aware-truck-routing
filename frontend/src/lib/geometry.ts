@@ -73,7 +73,10 @@ export function positionAt(
 ): { lon: number; lat: number; mile: number; arrived: boolean; bearing: number } {
   const t = route.vertex_times;
   const g = route.geometry;
-  if (seconds >= t[t.length - 1]) {
+  // Times are whole seconds; half a second of slack absorbs float round-trips
+  // such as Play stopping at (arrival / 3600) h, which × 3600 can land a hair
+  // short of the arrival second.
+  if (seconds >= t[t.length - 1] - 0.5) {
     const [lon, lat] = g[g.length - 1];
     return { lon, lat, mile: route.distance_mi, arrived: true, bearing: headingAt(g, g.length - 4) };
   }

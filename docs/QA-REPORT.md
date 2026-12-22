@@ -10,7 +10,7 @@ found before moving on. Every bug listed below has a regression test.
 | Backend: domain logic (risk table, load rules, HOS, sampling, scoring, corridor) | pytest | ✅ |
 | Backend: providers (TomTom, OSRM, Open-Meteo, Photon/TomTom search) with mocked HTTP | pytest + respx | ✅ |
 | Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **120 tests** |
-| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **43 tests** |
+| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **44 tests** |
 | End-to-end on the production build, desktop + mobile | Playwright | ✅ **19 scenarios** |
 | Live production (Vercel + Render, real APIs) | scripted + manual | ✅ |
 | Lint / types / build / dependency audit | ruff, tsc, vite, `npm audit` (0 vulnerabilities) | ✅ CI on every push |
@@ -202,7 +202,11 @@ New tests cover the fix:
   pressing Play again replays the trip from departure
 
 A sampled playback of the 9-hour trip ran for 12 s with the clock and truck agreeing at every sample.
-The truck parked at mile 510 during its 30-minute break. Every suite was re-run and passed.
+The truck parked at mile 510 during its 30-minute break. The same check on the live site found one more
+issue: when Play stopped, the callout sometimes didn't say "Arrived". Play stops at
+(arrival seconds ÷ 3600) hours, and turning that back into seconds can land a hair short of the arrival
+second; about 1 arrival time in 30 does. Arrival now allows half a second of slack, and a regression
+test uses such a value. Every suite was re-run and passed.
 
 ## Known limits
 

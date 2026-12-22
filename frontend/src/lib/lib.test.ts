@@ -208,6 +208,13 @@ describe("truck clock", async () => {
     expect(positionAt(withBreak, 9000).arrived).toBe(true);
   });
 
+  it("counts as arrived when Play stops at the arrival hour (float round-trip)", () => {
+    const r = route("A", { vertex_times: route("A").vertex_times.map((t, i, a) => (i === a.length - 1 ? 32401 : t * 5)) });
+    const endH = playEnd(r, 48); // 32401 / 3600 h; × 3600 gives 32400.999999999996
+    expect(endH * 3600).toBeLessThan(32401);
+    expect(positionAt(r, endH * 3600).arrived).toBe(true);
+  });
+
   it("puts every truck on its checkpoints at their ETAs (recorded plan)", () => {
     const evs = recorded
       .trim()

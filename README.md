@@ -11,7 +11,7 @@ weather heatmap along the corridor (0–48 h) shows *why*.
 | **Live app** | https://weather-aware-truck-routing-orpin.vercel.app |
 | **API** | https://weather-truck-routing-api-4z5a.onrender.com/api/health |
 | **Stack** | Django 5 + DRF · React 19 + TypeScript · MapLibre GL · TomTom Truck Routing · Open-Meteo |
-| **QA** | 120 backend + 43 frontend tests, 19 Playwright E2E scenarios, 3 test rounds, 2 audits — see [docs/QA-REPORT.md](docs/QA-REPORT.md) |
+| **QA** | 120 backend + 44 frontend tests, 19 Playwright E2E scenarios, 3 test rounds, 2 audits — see [docs/QA-REPORT.md](docs/QA-REPORT.md) |
 
 ![Seattle → Boise at T+5 h: three truck corridors coloured by forecast risk at each checkpoint's ETA, every truck's position at that hour, wind streaks drifting over shaded terrain, and the risk-over-time ribbon on the scrubber](docs/screenshot.png)
 
