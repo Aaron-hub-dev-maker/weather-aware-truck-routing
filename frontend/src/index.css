@@ -1038,6 +1038,12 @@ button:disabled {
   overflow: hidden;
 }
 .facts > div {
+  /* label on top, value on a shared bottom line: a label that wraps
+     ("Severe or worse" in a narrow panel) never pushes its value out of line */
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
   padding: 8px 10px;
   border-right: 1px solid var(--rule);
 }
@@ -1046,12 +1052,18 @@ button:disabled {
 }
 .facts dt {
   font-size: 11.5px;
+  line-height: 1.3;
   color: var(--muted);
 }
 .facts dd {
-  margin: 3px 0 0;
+  /* the same height for a pill and a number, centred on one line */
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  margin: 0;
   font-size: 15px;
   font-weight: 600;
+  white-space: nowrap;
 }
 @media (max-width: 420px) {
   .facts {
