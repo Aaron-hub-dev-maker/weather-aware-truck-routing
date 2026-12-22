@@ -42,6 +42,7 @@ MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "config.middleware.StreamingSafeGZipMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -107,6 +108,17 @@ if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+    SECURE_SSL_REDIRECT = True
+    SECURE_REDIRECT_EXEMPT = [r"^api/health$"]  # platform health probes may use plain HTTP internally
+    SECURE_HSTS_SECONDS = 31_536_000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+
+# The API is stateless JSON: no cookies, sessions or cookie auth, and CORS is
+# restricted to the frontend's origins, so CSRF protection has nothing to
+# protect (DRF also skips it without SessionAuthentication).
+# W021: HSTS preload is a submission for a domain we own; the API runs on a
+# shared onrender.com subdomain, so preloading does not apply.
+SILENCED_SYSTEM_CHECKS = ["security.W003", "security.W021"]
 
 LOGGING = {
     "version": 1,
