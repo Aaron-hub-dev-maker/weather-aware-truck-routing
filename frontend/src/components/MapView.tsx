@@ -9,7 +9,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 maplibregl.setWorkerUrl(workerUrl);
 import "maplibre-gl/dist/maplibre-gl.css";
 import { checkpointsFor, selectedCheckpoints, useStore } from "../store";
-import { bounds, positionAt, riskSegments } from "../lib/geometry";
+import { bounds, pointAtMile, positionAt, riskSegments } from "../lib/geometry";
 import { paintHeatmap } from "../lib/heatmap";
 import { buildWindField, pixelsPerFrame, sampleWind, spawn, type Particle } from "../lib/wind";
 import { duration } from "../lib/format";
@@ -113,6 +113,7 @@ export function MapView() {
   const lastPaint = useRef<{ hour: number; layer: string; tick: number } | null>(null);
   const stopPopup = useRef<maplibregl.Popup | null>(null);
   const mapWidth = useRef(0); // cached: reading layout every frame would force reflows
+  const coveredLeft = useRef(0); // px of the map's left side under the floating panel
   const [heatTick, bumpHeat] = useState(0);
   const [ready, setReady] = useState(false);
 
@@ -152,8 +153,16 @@ export function MapView() {
     mapRef.current = map;
     // Exposed for end-to-end tests and debugging (read-only use).
     (window as unknown as { __map?: MLMap }).__map = map;
-    mapWidth.current = container.current!.clientWidth;
-    map.on("resize", () => (mapWidth.current = map.getContainer().clientWidth));
+    const measure = () => {
+      const c = map.getContainer();
+      mapWidth.current = c.clientWidth;
+      const panel = document.querySelector<HTMLElement>(".panel")?.getBoundingClientRect();
+      const box = c.getBoundingClientRect();
+      // the panel floats over the map on desktop; on phones it sits below it
+      coveredLeft.current = panel && panel.top < box.bottom && panel.bottom > box.top ? Math.max(0, panel.right - box.left) : 0;
+    };
+    measure();
+    map.on("resize", measure);
     map.on("error", (e) => console.warn("map error:", e.error?.message ?? e));
     popup.current = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12, maxWidth: "260px", className: "cp-popup" });
 
@@ -544,11 +553,16 @@ export function MapView() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    // Route letter chips at ~40% of each route
+    // Route letter chips at ~40% of each route's length, nudged off the
+    // selected route's HOS stop markers so neither hides the other
     chips.current.forEach((m) => m.remove());
     chips.current = [];
+    const stopMiles = (routes.find((r) => r.id === selectedId)?.stops ?? []).map((st) => st.mile);
     for (const r of routes) {
-      const p = positionAt(r, r.vertex_times[r.vertex_times.length - 1] * 0.42);
+      const clearOf = (f: number) => stopMiles.every((m) => Math.abs(m - f * r.distance_mi) > r.distance_mi * 0.04);
+      const f = [0.42, 0.36, 0.48, 0.3, 0.54, 0.24, 0.6].find(clearOf) ?? 0.42;
+      const [lon, lat] = pointAtMile(r, f * r.distance_mi);
+      const p = { lon, lat };
       const el = document.createElement("button");
       el.className = `route-chip-marker${r.id === selectedId ? " is-selected" : ""}`;
       el.innerHTML = `<b>${r.id}</b><span>${duration(r.travel_s)}</span>`;
@@ -560,6 +574,7 @@ export function MapView() {
     // HOS stops for the selected route
     stopMarkers.current.forEach((m) => m.remove());
     stopMarkers.current = [];
+    stopPopup.current?.remove(); // its stop may be gone with the old selection or plan
     const sel = routes.find((r) => r.id === selectedId);
     for (const st of sel?.stops ?? []) {
       const el = document.createElement("div");
@@ -744,14 +759,14 @@ export function MapView() {
         el.querySelector(".t-callout")!.textContent = `mi ${Math.round(p.mile)} · ${status}${place}${wind}`;
         // near the destination the callout goes below the truck, clear of the
         // place tag; once arrived it names the place and the tag steps aside
-        const nearEnd = !!destPx && Math.hypot(destPx.x - px.x, destPx.y - px.y) < 90;
+        const nearEnd = !!destPx && Math.hypot(destPx.x - px.x, destPx.y - px.y) < 160;
         el.classList.toggle("callout-below", nearEnd);
         // only the destination marker changes (a class on the whole map
         // would restyle every marker and stall the frame)
         const destEl = markers.current.find((m) => m.getElement().classList.contains("endpoint-destination"))?.getElement();
         if (destEl && destEl.classList.contains("is-reached") !== p.arrived) destEl.classList.toggle("is-reached", p.arrived);
         // and never past the left or right edge of the map
-        el.classList.toggle("callout-left", px.x < 110);
+        el.classList.toggle("callout-left", px.x < coveredLeft.current + 110);
         el.classList.toggle("callout-right", px.x > mapWidth.current - 110);
       }
     }
@@ -795,6 +810,7 @@ export function MapView() {
     if (routes.length) return;
     stopMarkers.current.forEach((m) => m.remove());
     stopMarkers.current = [];
+    stopPopup.current?.remove();
     trucks.current.forEach((m) => m.remove());
     trucks.current.clear();
     chips.current.forEach((m) => m.remove());

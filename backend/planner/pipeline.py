@@ -379,9 +379,15 @@ def serialize_recommendation(rec: Recommendation, cands: dict[str, Candidate]) -
     if rec.blocked:
         headline = f"No route is safe right now — Route {best.route_id} crosses the least No Travel weather. Consider delaying."
     elif rec.all_clear:
-        headline = f"All routes look clear — Route {best.route_id} is the fastest."
+        # "clear" only when there is nothing above Low; Moderate is drivable,
+        # but the headline shouldn't promise more than the cards show
+        clear = all(c.risk.max_level <= RiskLevel.LOW for c in cands.values())
+        lead = "All routes look clear" if clear else "All routes are drivable"
+        headline = f"{lead} — Route {best.route_id} is the fastest."
         if any(r["criterion"] != "travel_time" for r in reasons):
-            headline = f"All routes are drivable — Route {best.route_id} has the lowest weather risk."
+            headline = f"{lead} — Route {best.route_id} has the lowest weather risk."
+        if not clear and best.risk.max_level == RiskLevel.MODERATE:
+            headline += " Expect some Moderate weather."
     elif reasons:
         # Explain the choice against the *fastest* route — the one a driver
         # would take by default — and say what the safer choice costs.

@@ -2115,7 +2115,8 @@ button:disabled {
 /* where the dock reaches the right edge (laptops, tablets, phones), the zoom
    buttons, scale and attribution move up above it instead of under it */
 @media (max-width: 1300px) {
-  .maplibregl-ctrl-bottom-right {
+  .maplibregl-map .maplibregl-ctrl-bottom-right {
+    /* .maplibregl-map: maplibre's own sheet loads later with the same specificity */
     bottom: calc(var(--dock-h, 0px) + 22px);
     transition: bottom 0.3s var(--ease);
   }

@@ -204,6 +204,20 @@ test("the slider takes clicks everywhere, night-shaded hours included", async ({
   }
 });
 
+test("map zoom buttons stay above the timeline dock and work", async ({ page, isMobile }) => {
+  if (!isMobile) await page.setViewportSize({ width: 1024, height: 768 }); // the dock reaches the right edge here
+  await page.goto("/");
+  await planDemo(page);
+  const zoomIn = page.getByRole("button", { name: "Zoom in" });
+  await zoomIn.scrollIntoViewIfNeeded();
+  const b = (await zoomIn.boundingBox())!;
+  const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest(".maplibregl-ctrl") != null, [b.x + b.width / 2, b.y + b.height / 2]);
+  expect(hit).toBe(true); // not under the dock
+  const z0 = await page.evaluate(() => (window as unknown as { __map: { getZoom(): number } }).__map.getZoom());
+  await zoomIn.click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __map: { getZoom(): number } }).__map.getZoom())).toBeGreaterThan(z0 + 0.5);
+});
+
 test("Back to results discards edits that weren't planned", async ({ page }) => {
   await page.goto("/");
   await planDemo(page);

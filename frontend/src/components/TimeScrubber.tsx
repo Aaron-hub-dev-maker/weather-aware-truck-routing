@@ -3,7 +3,7 @@ import { useStore } from "../store";
 import { RAMPS, rampCss } from "../lib/palette";
 import { clock } from "../lib/format";
 import { nightSpans } from "../lib/sun";
-import { playEnd, playStep } from "../lib/playback";
+import { arrivalHour, playEnd, playStep } from "../lib/playback";
 import { rulerTicks, viewSpan, type Zoom } from "../lib/timeline";
 import { RiskRibbon } from "./RiskRibbon";
 import type { HeatLayer } from "../lib/types";
@@ -118,6 +118,9 @@ export function TimeScrubber() {
   const start = useMemo(() => (heatmap ? new Date(heatmap.start) : routes[0] ? new Date(routes[0].departure) : null), [heatmap, routes]);
   const at = start ? new Date(start.getTime() + hour * 3600_000) : null;
   const ramp = RAMPS[layer];
+  // a trip longer than the forecast: say so, rather than stopping silently
+  const sel = routes.find((r) => r.id === selectedId);
+  const beyond = sel && arrivalHour(sel) > max ? sel : routes.find((r) => arrivalHour(r) > max);
   const mid = useMemo(() => {
     const r = routes.find((x) => x.id === selectedId) ?? routes[0];
     const g = r?.geometry[Math.floor((r?.geometry.length ?? 0) / 2)];
@@ -232,6 +235,11 @@ export function TimeScrubber() {
         <span className="ramp-unit">{ramp.unit}</span>
       </div>
       {!heatmap && <p className="dock-note">{heatmapNote ?? "Loading the 48-hour forecast field…"}</p>}
+      {heatmap && beyond && start && (
+        <p className="dock-note">
+          Route {beyond.id} arrives {clock(new Date(start.getTime() + arrivalHour(beyond) * 3_600_000))}, after the {max}-hour forecast window: the timeline and Play end at T+{max} h.
+        </p>
+      )}
     </div>
   );
 }

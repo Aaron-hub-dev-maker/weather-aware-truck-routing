@@ -96,7 +96,7 @@ export function positionAt(
   };
 }
 
-function pointAtMile(route: RouteDTO, mile: number): [number, number] {
+export function pointAtMile(route: RouteDTO, mile: number): [number, number] {
   const m = route.vertex_miles;
   const i = bracket(m, mile);
   const span = m[i + 1] - m[i];

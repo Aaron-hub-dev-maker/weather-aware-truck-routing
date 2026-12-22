@@ -290,3 +290,12 @@ def test_geocode_outage_message_hides_internals(mock_apis):
     mock_apis.get(url__startswith="https://photon.komoot.io/").mock(side_effect=httpx.ConnectError("[Errno 111] refused"))
     r = Client().get("/api/geocode?q=Denver")
     assert r.status_code == 502 and "Errno" not in r.json()["error"]
+
+
+def test_headline_does_not_call_moderate_weather_clear(mock_apis):
+    mock_apis.get(url__startswith="https://router.project-osrm.org/").mock(
+        return_value=httpx.Response(200, json={"code": "Ok", "routes": [osrm_route(DEN, SLC)]})
+    )
+    mock_apis.get("https://api.open-meteo.com/v1/forecast").mock(side_effect=make_weather_handler(lambda la, lo: {"wind": 30}))
+    rec = post(Client(), body()).json()["analysis"]["intervals"]["25"]["recommendation"]
+    assert "look clear" not in rec["headline"] and "Moderate" in rec["headline"]

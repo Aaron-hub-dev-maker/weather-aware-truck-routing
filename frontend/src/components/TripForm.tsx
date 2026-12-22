@@ -180,7 +180,7 @@ export function TripForm({ onClose }: { onClose?: () => void }) {
             step={1}
             value={draft ?? String(s.loadLb)}
             onChange={(e) => {
-              const v = e.target.value;
+              const v = e.target.value.replace(/^0+(?=\d)/, ""); // no "05"
               setDraft(v);
               const n = Number(v);
               if (v.trim() !== "" && Number.isFinite(n)) s.setLoad(n);

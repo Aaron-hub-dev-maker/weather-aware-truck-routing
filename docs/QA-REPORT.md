@@ -11,7 +11,7 @@ found before moving on. Every bug listed below has a regression test.
 | Backend: providers (TomTom, OSRM, Open-Meteo, Photon/TomTom search) with mocked HTTP | pytest + respx | ✅ |
 | Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **120 tests** |
 | Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **52 tests** |
-| End-to-end on the production build, desktop + mobile | Playwright | ✅ **27 scenarios** |
+| End-to-end on the production build, desktop + mobile | Playwright | ✅ **29 scenarios** |
 | Live production (Vercel + Render, real APIs) | scripted + manual | ✅ |
 | Lint / types / build / dependency audit | ruff, tsc, vite, `npm audit` (0 vulnerabilities) | ✅ CI on every push |
 | Django production checks | `manage.py check --deploy` | ✅ clean |
@@ -280,6 +280,16 @@ They reported 49 findings; every confirmed one was fixed. The main ones:
 | Form | No way to cancel a plan while it streamed | A Cancel button on the ticket |
 | Form | After a failure, cards still said "Sampling weather…" and there was no retry | Loading hints stop, and a "Try again" button appears |
 | Geocoding | A search with no matches showed "Search unavailable" (a 502) | An empty answer from TomTom stays empty when the fallback is unreachable; error text no longer leaks internals |
+
+**Final live pass.** A fourth agent re-checked the 14 fixed behaviours on the live site and ran six real plans; Seattle → Miami completed with no error. 12 of the 14 passed. Fixed after that pass:
+- **Map controls:** they still sat under the dock. MapLibre's stylesheet loads after the app's with equal specificity, so the override lost. It now has higher specificity, and an E2E test clicks Zoom in at 1024 px and on a phone.
+- **Arrival callout:** it slid under the desktop panel. The edge check now counts the panel.
+- **Route chips:** a chip could sit on a 10-hour stop marker. Chips are placed by distance and nudged clear of stops.
+- **Trips longer than 48 h:** they ended silently at T+48. The dock now says when a route arrives after the forecast window.
+- **Stop popup:** it stayed open after the selection or the plan changed.
+- **Headline:** it said "All routes look clear" when the cards showed Moderate miles. It now says "drivable … Expect some Moderate weather."
+
+A 30-minute break scheduled a minute before arrival is correct (8 hours of driving is reached). It is left as is.
 
 **A regression caught while fixing.** The new truck-label code read layout every frame, and toggled a class on the whole map at arrival. An A/B run against the previous build showed 50–60 ms long tasks. Both were removed, and the probe then showed no long tasks.
 
