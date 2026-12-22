@@ -773,7 +773,8 @@ button:focus-visible,
     display: none;
   }
   .scrubber .legend {
-    min-width: 100%;
+    flex: 1 1 0;
+    min-width: 0; /* keep the unit label on the same line */
   }
 }
 

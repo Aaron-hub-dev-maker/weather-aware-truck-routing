@@ -10,10 +10,11 @@ found before moving on. Every bug listed below has a regression test.
 | Backend: domain logic (risk table, load rules, HOS, sampling, scoring, corridor) | pytest | ✅ |
 | Backend: providers (TomTom, OSRM, Open-Meteo, Photon/TomTom search) with mocked HTTP | pytest + respx | ✅ |
 | Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **118 tests** |
-| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **32 tests** |
+| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **34 tests** |
 | End-to-end on the production build, desktop + mobile | Playwright | ✅ **17 scenarios** |
 | Live production (Vercel + Render, real APIs) | scripted + manual | ✅ |
-| Lint / types / build | ruff, tsc, vite | ✅ CI on every push |
+| Lint / types / build / dependency audit | ruff, tsc, vite, `npm audit` (0 vulnerabilities) | ✅ CI on every push |
+| Django production checks | `manage.py check --deploy` | ✅ clean |
 
 ## Round 1: unit and integration
 
@@ -101,6 +102,24 @@ redraw is not the bottleneck.
 The Performance score (~50) is dominated by WebGL map drawing, which headless Lighthouse runs on the
 CPU (no GPU). LCP is 1.7–2.0 s and CLS 0.04. The basemap was pruned to the ~55 layers that matter at
 trucking zoom levels, which cuts parsing and per-frame draw work for real users too.
+
+## Final verification run (before submission)
+
+Everything was re-run from scratch, and two last issues were found and fixed:
+- **Security hardening:** `check --deploy` flagged missing clickjacking, HTTPS-redirect and HSTS
+  settings. The API now sends `X-Frame-Options: DENY`, redirects HTTP to HTTPS (except the health
+  probe) and sets HSTS for one year. Verified on the live API.
+- **Autocomplete:** typing a city, pressing Enter and moving straight to the next field could leave
+  the field unset if the search answered late. Enter is now honoured even after leaving the field, and
+  text that never became a place shows a hint. Two regression tests were added.
+
+Live walkthrough (desktop and mobile) on production, zero console errors or warnings:
+- typed places, then planned the trip (5.6 s)
+- every heatmap layer, the slider and play/pause, every interval, every route card
+- a checkpoint click (the map flew there and the slider jumped to that ETA)
+- the departure-window bars, trucks and risk ribbon
+
+The streamed plan arrives progressively: routes in ~5 s, analysis ~1.3 s later, heatmap ~1 s after that.
 
 ## Known limits
 
