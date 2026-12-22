@@ -11,25 +11,54 @@ const LOAD_PRESETS = [
   { label: "Max 45k", value: 45000 },
 ];
 
-export const DEMO_TRIPS: { label: string; origin: Place; destination: Place }[] = [
+export const DEMO_TRIPS: { label: string; note: string; miles: number; origin: Place; destination: Place }[] = [
   {
     label: "Denver → Salt Lake City",
+    note: "Rocky Mountain passes",
+    miles: 525,
     origin: { label: "Denver, Colorado", lat: 39.7392, lon: -104.9903 },
     destination: { label: "Salt Lake City, Utah", lat: 40.7608, lon: -111.891 },
   },
   {
+    label: "Seattle → Boise",
+    note: "Snoqualmie Pass snow",
+    miles: 505,
+    origin: { label: "Seattle, Washington", lat: 47.6062, lon: -122.3321 },
+    destination: { label: "Boise, Idaho", lat: 43.615, lon: -116.2023 },
+  },
+  {
     label: "Chicago → Minneapolis",
+    note: "Great Lakes wind",
+    miles: 410,
     origin: { label: "Chicago, Illinois", lat: 41.8781, lon: -87.6298 },
     destination: { label: "Minneapolis, Minnesota", lat: 44.9778, lon: -93.265 },
   },
-  {
-    label: "Dallas → Atlanta",
-    origin: { label: "Dallas, Texas", lat: 32.7767, lon: -96.797 },
-    destination: { label: "Atlanta, Georgia", lat: 33.749, lon: -84.388 },
-  },
 ];
 
-export function TripForm() {
+/** A tiny sketch of the trip: two endpoints joined by a dashed arc. */
+function TripSketch({ o, d }: { o: Place; d: Place }) {
+  const minX = Math.min(o.lon, d.lon);
+  const maxX = Math.max(o.lon, d.lon);
+  const minY = Math.min(o.lat, d.lat);
+  const maxY = Math.max(o.lat, d.lat);
+  const span = Math.max(maxX - minX, (maxY - minY) * 1.3, 0.1);
+  const px = (lon: number) => 10 + ((lon - minX) / span) * 76 + (76 - ((maxX - minX) / span) * 76) / 2;
+  const py = (lat: number) => 40 - ((lat - minY) / span) * 30 - (30 - ((maxY - minY) / span) * 30) / 2;
+  const [x1, y1, x2, y2] = [px(o.lon), py(o.lat), px(d.lon), py(d.lat)];
+  const mx = (x1 + x2) / 2;
+  const my = (y1 + y2) / 2 - 9;
+  return (
+    <svg className="sketch" viewBox="0 0 96 48" aria-hidden>
+      <path d="M0 34 C 18 28 30 36 48 31 S 78 26 96 32" fill="none" stroke="#a8551b" strokeWidth="0.8" opacity="0.45" />
+      <path d="M0 42 C 22 37 40 44 58 39 S 84 36 96 40" fill="none" stroke="#a8551b" strokeWidth="0.8" opacity="0.3" />
+      <path d={`M${x1} ${y1} Q ${mx} ${my} ${x2} ${y2}`} fill="none" stroke="#d6127e" strokeWidth="2.2" strokeDasharray="4 3" strokeLinecap="round" />
+      <circle cx={x1} cy={y1} r="3.4" fill="#fbfbf2" stroke="#13242e" strokeWidth="1.6" />
+      <rect x={x2 - 3.2} y={y2 - 3.2} width="6.4" height="6.4" rx="1.2" fill="#d6127e" stroke="#13242e" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
+export function TripForm({ onClose }: { onClose?: () => void }) {
   const s = useStore(
     useShallow((st) => ({
       origin: st.origin,
@@ -59,10 +88,27 @@ export function TripForm() {
       className="trip"
       onSubmit={(e) => {
         e.preventDefault();
-        if (canPlan) void s.run();
+        if (!canPlan) return;
+        // On phones the page itself scrolls: the form is about to fold into
+        // the much shorter trip ticket, so move to its top first. Otherwise
+        // the browser clamps the offset and later drifts back toward it as
+        // results stream in, ending at the bottom of the page.
+        const form = e.currentTarget;
+        const panel = form.closest<HTMLElement>(".panel");
+        if (panel && getComputedStyle(panel).overflowY === "visible" && form.getBoundingClientRect().top < 0)
+          form.scrollIntoView({ block: "start", behavior: "instant" });
+        void s.run();
       }}
       aria-label="Trip details"
     >
+      {onClose && (
+        <button type="button" className="btn-back" onClick={onClose}>
+          <svg viewBox="0 0 24 24" aria-hidden>
+            <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Back to results
+        </button>
+      )}
       <div className="legs">
         <PlaceInput label="Origin" dot="origin" value={s.origin} onChange={s.setOrigin} placeholder="City, address or warehouse" />
         <PlaceInput label="Destination" dot="destination" value={s.destination} onChange={s.setDestination} placeholder="Where is the load going?" />
@@ -158,22 +204,30 @@ export function TripForm() {
       </div>
 
       {!s.origin && !s.destination && (
-        <div className="demos">
-          <span>Try a trip</span>
-          {DEMO_TRIPS.map((t) => (
-            <button
-              key={t.label}
-              type="button"
-              className="demo"
-              onClick={() => {
-                s.setOrigin(t.origin);
-                s.setDestination(t.destination);
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <section className="demos" aria-label="Example trips">
+          <h2>Try a winter corridor</h2>
+          <div className="demo-grid">
+            {DEMO_TRIPS.map((t, i) => (
+              <button
+                key={t.label}
+                type="button"
+                className="demo"
+                aria-label={t.label}
+                style={{ animationDelay: `${120 + i * 70}ms` }}
+                onClick={() => {
+                  s.setOrigin(t.origin);
+                  s.setDestination(t.destination);
+                }}
+              >
+                <TripSketch o={t.origin} d={t.destination} />
+                <b>{t.label}</b>
+                <small>
+                  {t.note} · ~{t.miles} mi
+                </small>
+              </button>
+            ))}
+          </div>
+        </section>
       )}
     </form>
   );

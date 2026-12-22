@@ -95,6 +95,7 @@ class Conditions:
     gust_mph: float | None = None
     temp_f: float | None = None
     weather_code: int | None = None
+    wind_dir_deg: float | None = None  # meteorological: where the wind blows *from*
 
 
 @dataclass(frozen=True)

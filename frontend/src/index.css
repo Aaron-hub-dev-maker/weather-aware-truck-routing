@@ -99,13 +99,17 @@ button:disabled {
   gap: 16px;
   padding: 18px 18px 12px;
   overflow-y: auto;
-  background: var(--paper);
+  background-color: var(--paper);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.07 0 0 0 0 0.14 0 0 0 0 0.18 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   border: 1.5px solid var(--ink);
   border-radius: 10px;
   box-shadow: 0 30px 60px -28px rgba(19, 36, 46, 0.45), 6px 6px 0 rgba(19, 36, 46, 0.08);
   scrollbar-width: thin;
   scrollbar-color: var(--rule-2) transparent;
   animation: panel-in 0.6s var(--ease) both;
+  /* results stream in below the trip ticket: without this, Chrome's scroll
+     anchoring can latch onto the footer and drag the view to the bottom */
+  overflow-anchor: none;
 }
 @media (max-width: 900px) {
   .app {
@@ -132,55 +136,114 @@ button:disabled {
   }
 }
 
-/* ---------- masthead ---------- */
-.mast {
+/* ---------- masthead: illustrated night highway ---------- */
+.hero-band {
+  position: relative;
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding-bottom: 14px;
+  flex-direction: column;
+  min-height: 152px;
+  margin: -18px -18px 0;
+  border-radius: 9px 9px 0 0;
+  overflow: hidden;
+  background: linear-gradient(180deg, #0c1a22 0%, #173341 62%, #23495a 100%);
+  color: var(--paper);
   border-bottom: 1.5px solid var(--ink);
 }
-.mark {
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
+.hero-text {
+  position: relative;
+  z-index: 1;
+  padding: 16px 18px 0;
 }
-.mast-text {
-  flex: 1;
-}
-.mast h1 {
+.hero-text h1 {
   margin: 0;
-  font-size: 21px;
+  font-size: 23px;
   line-height: 1.05;
   font-weight: 850;
   letter-spacing: -0.015em;
+  color: #fbfbf2;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.hero-scene {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 400 / 96; /* every layer shares the scene's 400×96 grid */
+  margin-top: auto;
+  overflow: hidden;
+}
+.hero-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+/* motion is transform/opacity on whole elements: composited, no repaints */
+.hero-dashes {
+  width: 110%; /* 440 units */
+  animation: hero-drive 0.85s linear infinite;
+  will-change: transform;
+}
+.hero-rain {
+  position: absolute;
+  left: 69.5%; /* the storm window: x 278–396, y 24–72 */
+  top: 25%;
+  width: 29.5%;
+  height: 50%;
+  overflow: hidden;
+}
+.hero-rain svg {
+  display: block;
+  width: 100%;
+  height: 118.75%; /* 57 of 48 units: one pattern period of overscan */
+  animation: hero-rain 0.32s linear infinite;
+  will-change: transform;
+}
+.hero-bolt {
+  opacity: 0;
+  animation: flash 7.5s linear infinite;
+}
+.hero-cloud {
+  animation: drift 7s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.hero-truck {
+  animation: rumble 0.8s ease-in-out infinite;
+  will-change: transform;
 }
 .status {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 6px 0 0;
+  margin: 7px 0 0;
   font-size: 12.5px;
-  color: var(--muted);
+  color: #cfe3ea;
 }
 .status i {
+  position: relative;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #b9b39b;
+  background: #8fa3aa;
   flex-shrink: 0;
 }
 .status-ok i {
-  background: #2a9d5c;
-  box-shadow: 0 0 0 0 rgba(42, 157, 92, 0.5);
+  background: #3fcf86;
+}
+/* the live beacon pulses by scale + opacity (composited), not box-shadow */
+.status-ok i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: #3fcf86;
   animation: beacon 2.4s ease-out infinite;
 }
 .status-waking i {
-  background: #d9b400;
+  background: #ffd84a;
   animation: blink 1s steps(2) infinite;
 }
 .status-down i {
-  background: #b3122e;
+  background: #ff5a6e;
 }
 
 /* ---------- controls ---------- */
@@ -564,30 +627,253 @@ button:disabled {
   gap: 8px;
 }
 .demos {
+  display: grid;
+  gap: 8px;
+}
+.demos h2 {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 800;
+}
+.demo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.demo {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 7px 7px 9px;
+  border: 1.5px solid var(--rule-2);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  animation: rise 0.5s var(--ease) both;
+  transition: transform 0.18s var(--ease), border-color 0.15s, box-shadow 0.18s var(--ease);
+}
+.demo:hover {
+  border-color: var(--ink);
+  transform: translateY(-3px);
+  box-shadow: 0 14px 22px -14px rgba(19, 36, 46, 0.6);
+}
+.demo:active {
+  transform: translateY(0);
+}
+.demo b {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.2;
+}
+.demo small {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+.sketch {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #e3f2f6, #f6f3e4);
+}
+@media (max-width: 380px) {
+  .demo-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* trip ticket: the planned trip folded into a freight ticket */
+.ticket {
+  position: relative;
+  padding: 14px 18px 12px;
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fffefa, #fbf8ec);
+  box-shadow: 4px 4px 0 rgba(19, 36, 46, 0.1);
+  animation: rise 0.45s var(--ease) both;
+  scroll-margin-top: 10px;
+}
+.trip {
+  scroll-margin-top: 10px;
+}
+.ticket-route {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.ticket-end {
+  display: grid;
+}
+.ticket-end-r {
+  text-align: right;
+}
+.ticket-k {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--contour);
+}
+.ticket-end b {
+  font-size: 19px;
+  font-weight: 850;
+  line-height: 1.1;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.ticket-end small {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ticket-line {
+  width: 100%;
+  height: 20px;
+}
+.ticket-meta {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 6px 14px;
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1.5px dashed var(--rule-2);
   font-size: 13px;
-  color: var(--muted);
+  color: var(--ink-2);
 }
-.demos > span {
-  margin-right: 2px;
+.ticket-meta button {
+  margin-left: auto;
 }
-.demo {
-  padding: 4px 10px;
-  border-radius: 14px;
-  border: 1.5px solid transparent;
-  background: var(--sea);
-  color: #174b5e;
-  font: inherit;
+/* punched notches where the perforation meets the ticket's edges: paper
+   discs centred on the border, clipped at its outer edge */
+.ticket-meta::before,
+.ticket-meta::after {
+  content: "";
+  position: absolute;
+  top: -8.75px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 1.5px solid var(--ink);
+}
+.ticket-meta::before {
+  left: -28.25px;
+  clip-path: inset(0 0 0 8.75px);
+}
+.ticket-meta::after {
+  right: -28.25px;
+  clip-path: inset(0 8.75px 0 0);
+}
+.skeleton {
+  display: grid;
+  gap: 10px;
+}
+.sk-lane {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 8px 10px;
+  padding: 12px;
+  border: 1.5px solid var(--rule);
+  border-radius: 10px;
+  animation: rise 0.5s var(--ease) both;
+}
+.sk-lane i {
+  display: block;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #ebe7d6 0%, #f7f4e8 50%, #ebe7d6 100%) 0 0 / 200% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+.sk-chip {
+  grid-row: span 2;
+  width: 26px;
+  height: 26px;
+}
+.sk-line {
+  height: 11px;
+}
+.sk-w60 {
+  width: 60%;
+}
+.sk-w90 {
+  width: 90%;
+}
+.sk-bar {
+  grid-column: 1 / -1;
+  height: 12px;
+}
+.road-progress {
+  margin-top: 12px;
+}
+.road {
+  position: relative;
+  height: 28px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #24343c, #141f25);
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.road-lane {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: calc(100% + 26px); /* one dash period of overscan */
+  height: 2px;
+  translate: 0 -50%;
+  background: repeating-linear-gradient(90deg, #e8c547 0 14px, transparent 14px 26px);
+  animation: lane 0.55s linear infinite;
+  will-change: transform;
+}
+.road-truck {
+  position: absolute;
+  top: 4px;
+  translate: -50% 0;
+  width: 40px;
+  transition: left 0.7s var(--ease);
+  animation: rumble 0.7s ease-in-out infinite;
+}
+.road-truck svg {
+  display: block;
+  width: 40px;
+  height: 18px;
+}
+.road-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 7px 0 0;
   font-size: 13px;
   font-weight: 700;
-  transition: border-color 0.15s, transform 0.12s var(--ease);
 }
-.demo:hover {
-  border-color: #3d7d93;
-  transform: translateY(-1px);
+.btn-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.btn-back svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.15s var(--ease);
+}
+.btn-back:hover svg {
+  transform: translateX(-3px);
 }
 
 /* ---------- progress, notices ---------- */
@@ -602,45 +888,6 @@ button:disabled {
   margin: 0;
   font-size: 12.5px;
   color: var(--muted);
-}
-.progress {
-  display: grid;
-  gap: 7px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 13.5px;
-}
-.progress li {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  color: var(--muted);
-  transition: color 0.2s;
-}
-.progress li::before {
-  content: "";
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  border: 2px solid var(--rule-2);
-}
-.progress li.is-active {
-  color: var(--ink);
-  font-weight: 700;
-}
-.progress li.is-active::before {
-  border-top-color: var(--route);
-  animation: spin 0.7s linear infinite;
-}
-.progress li.is-done {
-  color: var(--ink-2);
-}
-.progress li.is-done::before {
-  border-color: var(--sign);
-  background: var(--sign) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' stroke='white' stroke-width='2.2' fill='none'/%3E%3C/svg%3E") center/11px no-repeat;
-  animation: pop 0.3s var(--ease) both;
 }
 .alert {
   padding: 11px 13px;
@@ -1475,26 +1722,43 @@ button:disabled {
   background: var(--route);
 }
 .route-chip-marker {
-  width: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 26px;
+  padding: 0 8px 0 0;
   border-radius: 6px;
   border: 1.5px solid var(--ink);
   background: var(--paper);
   color: var(--ink);
-  font: 850 13px/23px "Sep", "Overpass Variable", sans-serif;
-  text-align: center;
+  overflow: hidden;
   box-shadow: 2px 2px 0 rgba(19, 36, 46, 0.25);
   cursor: pointer;
   animation: pop 0.35s var(--ease) 0.4s both;
   transition: transform 0.15s var(--ease);
 }
+.route-chip-marker b {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 100%;
+  background: var(--ink);
+  color: var(--paper);
+  font: 850 13px "Sep", "Overpass Variable", sans-serif;
+}
+.route-chip-marker span {
+  font: 600 11.5px "Overpass Mono", monospace;
+  white-space: nowrap;
+}
 .route-chip-marker:hover {
   transform: translateY(-2px);
 }
 .route-chip-marker.is-selected {
-  background: var(--route);
   border-color: var(--route);
-  color: #fff;
+  background: #fff;
+}
+.route-chip-marker.is-selected b {
+  background: var(--route);
 }
 .truck-marker {
   --cab: var(--ink);
@@ -1558,6 +1822,83 @@ button:disabled {
 .stop-marker.stop-rest {
   background: var(--ink);
   color: var(--paper);
+}
+
+.endpoint {
+  position: relative;
+}
+.endpoint-tag {
+  position: absolute;
+  left: 22px;
+  top: 50%;
+  translate: 0 -50%;
+  padding: 2px 7px 1px;
+  border-radius: 5px;
+  background: var(--ink);
+  color: var(--paper);
+  font: 800 11.5px/1.3 "Sep", "Overpass Variable", sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 4px 10px -4px rgba(19, 36, 46, 0.6);
+  pointer-events: none;
+}
+.endpoint-tag.is-left {
+  left: auto;
+  right: 22px;
+}
+.endpoint-tag.is-above,
+.endpoint-tag.is-below {
+  left: 50%;
+  translate: -50% 0;
+}
+.endpoint-tag.is-above {
+  top: auto;
+  bottom: 22px;
+}
+.endpoint-tag.is-below {
+  top: 22px;
+}
+.endpoint-tag.is-above.is-start,
+.endpoint-tag.is-below.is-start {
+  left: -3px;
+  translate: 0 0;
+}
+.endpoint-tag.is-above.is-end,
+.endpoint-tag.is-below.is-end {
+  left: auto;
+  right: -3px;
+  translate: 0 0;
+}
+.endpoint-destination .endpoint-tag {
+  background: var(--route);
+}
+.wind-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+.compass {
+  position: absolute;
+  z-index: 4;
+  top: 62px;
+  right: 16px;
+  width: 64px;
+  height: 64px;
+  filter: drop-shadow(2px 3px 0 rgba(19, 36, 46, 0.12));
+  animation: drop 0.6s var(--ease) 0.45s both;
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .compass {
+    display: none;
+  }
+}
+.maplibregl-ctrl-scale {
+  border: 1.5px solid var(--ink) !important;
+  border-top: 0 !important;
+  background: rgba(251, 251, 242, 0.9) !important;
+  color: var(--ink) !important;
+  font: 600 11px "Overpass Mono", monospace !important;
 }
 
 /* checkpoint popup */
@@ -1697,11 +2038,13 @@ button:disabled {
 }
 @keyframes beacon {
   0% {
-    box-shadow: 0 0 0 0 rgba(42, 157, 92, 0.55);
+    transform: scale(1);
+    opacity: 0.6;
   }
   80%,
   100% {
-    box-shadow: 0 0 0 7px rgba(42, 157, 92, 0);
+    transform: scale(2.8);
+    opacity: 0;
   }
 }
 @keyframes blink {
@@ -1717,6 +2060,55 @@ button:disabled {
   40%,
   80% {
     transform: translateX(4px);
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes hero-drive {
+  to {
+    transform: translateX(-5.909%); /* one dash period: 26 of 440 units */
+  }
+}
+@keyframes lane {
+  to {
+    transform: translateX(-26px);
+  }
+}
+@keyframes hero-rain {
+  from {
+    transform: translateY(-15.79%); /* one pattern period: 9 of 57 units */
+  }
+}
+@keyframes flash {
+  0%,
+  86%,
+  100% {
+    opacity: 0;
+  }
+  87% {
+    opacity: 1;
+  }
+  88.5% {
+    opacity: 0.15;
+  }
+  90% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 0;
+  }
+}
+@keyframes drift {
+  to {
+    transform: translateX(-9px);
+  }
+}
+@keyframes rumble {
+  50% {
+    transform: translateY(-0.7px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

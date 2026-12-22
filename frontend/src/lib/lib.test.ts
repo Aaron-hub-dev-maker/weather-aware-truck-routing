@@ -138,3 +138,54 @@ describe("truck heading", () => {
     expect(positionAt(route("A"), 1200).bearing).toBeCloseTo(90, 0);
   });
 });
+
+describe("wind field", async () => {
+  const { buildWindField, sampleWind, spawn } = await import("./wind");
+  it("turns 'from west' wind into eastward motion and samples bilinearly", () => {
+    const h = heatmap([1, 1, 1, 1]);
+    h.wind = h.wind.map(() => 20);
+    h.wdir = h.wind.map(() => 270); // from the west
+    const f = buildWindField(h)!;
+    const s = sampleWind(f, 0.5, 0.5, 1.5, { dx: 0, dy: 0, speed: 0 })!;
+    expect(s.dx).toBeCloseTo(1); // moving east (+col)
+    expect(s.dy).toBeCloseTo(0);
+    expect(s.speed).toBeCloseTo(20);
+  });
+  it("a north wind moves particles south (+row) and missing data yields no sample", () => {
+    const h = heatmap([1, 1, 1, 1]);
+    h.wdir = h.wind.map(() => 0);
+    const f = buildWindField(h)!;
+    expect(sampleWind(f, 0, 0, 0, { dx: 0, dy: 0, speed: 0 })!.dy).toBeCloseTo(1);
+    expect(sampleWind(f, 9, 9, 0, { dx: 0, dy: 0, speed: 0 })).toBeNull();
+  });
+  it("spawns inside the corridor and returns null without directions", () => {
+    const h = heatmap([1, 1, 1, 1]);
+    expect(buildWindField(h)).toBeNull();
+    h.wdir = h.wind.map(() => 90);
+    const p = spawn(buildWindField(h)!, { col: 0, row: 0, age: 9, life: 0 }, () => 0.5);
+    expect(p.age).toBe(0);
+    expect(p.col).toBeGreaterThanOrEqual(-0.5);
+  });
+});
+
+describe("endpoint tag placement", async () => {
+  const { tagSide } = await import("./labels");
+  const denver = { lat: 39.74, lon: -104.99 };
+  const slc = { lat: 40.76, lon: -111.89 };
+  // one road leaves Denver north then heads west; another heads straight west
+  const north: [number, number][] = [[-104.99, 39.74], [-104.99, 40.5], [-108, 41.2], [-111.89, 40.76]];
+  const west: [number, number][] = [[-104.99, 39.74], [-106.5, 39.6], [-110, 39.3], [-111.7, 40.2], [-111.89, 40.76]];
+  it("faces away from the roads and stays inside the fitted view", () => {
+    // Denver sits on the east edge, so "right" would run off the canvas: below is clear
+    // (and on the east edge it extends west, back into the view)
+    expect(tagSide(denver, true, [{ geometry: north }, { geometry: west }])).toEqual({ side: "below", align: "end" });
+    // Salt Lake City is on the west edge (panel side, so never "left"); the
+    // roads arrive from the east and the south, which leaves "above" clearest
+    expect(tagSide(slc, false, [{ geometry: north }, { geometry: west }])).toEqual({ side: "above", align: "start" });
+    // with only the southern road, "right" is clear again
+    expect(tagSide(slc, false, [{ geometry: west }]).side).toBe("right");
+  });
+  it("defaults to the right before any route exists", () => {
+    expect(tagSide(denver, true, []).side).toBe("right");
+  });
+});

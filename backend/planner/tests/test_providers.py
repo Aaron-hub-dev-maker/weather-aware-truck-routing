@@ -274,3 +274,9 @@ def test_daily_quota_fails_over_to_relay_and_remembers(mock_apis, monkeypatch):
     assert direct.call_count == 1 and relay.call_count == 1  # no pointless retries of a daily limit
     client.fetch([(41.0, -105.0)], start, hours)
     assert direct.call_count == 1 and relay.call_count == 2  # exhausted source skipped next time
+
+
+def test_wind_direction_interpolates_as_a_vector():
+    s = HourlySeries(DEP.replace(minute=0), (10, 10), (14, 14), (0, 0), (0, 0), (30, 30), (3, 3), wdir=(350.0, 10.0))
+    c = s.at(DEP.replace(minute=30))
+    assert c.wind_dir_deg == pytest.approx(0, abs=0.5) or c.wind_dir_deg == pytest.approx(360, abs=0.5)

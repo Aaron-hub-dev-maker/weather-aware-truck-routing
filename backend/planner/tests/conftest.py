@@ -54,6 +54,7 @@ def weather_payload(lat, lon, hours, wind=10.0, rain=0.0, snow=0.0):
             "time": [f"t{h}" for h in range(hours)],
             "wind_speed_10m": [wind] * hours,
             "wind_gusts_10m": [wind * 1.4] * hours,
+            "wind_direction_10m": [270.0] * hours,
             "rain": [rain] * hours,
             "showers": [0.0] * hours,
             "snowfall": [snow] * hours,

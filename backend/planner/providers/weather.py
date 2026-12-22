@@ -22,7 +22,16 @@ from .errors import ProviderError
 
 log = logging.getLogger(__name__)
 
-HOURLY_VARS = ("wind_speed_10m", "wind_gusts_10m", "rain", "showers", "snowfall", "temperature_2m", "weather_code")
+HOURLY_VARS = (
+    "wind_speed_10m",
+    "wind_gusts_10m",
+    "wind_direction_10m",
+    "rain",
+    "showers",
+    "snowfall",
+    "temperature_2m",
+    "weather_code",
+)
 CHUNK = 100
 ATTEMPTS = 3
 MAX_RETRY_AFTER_S = 5.0
@@ -47,6 +56,7 @@ class HourlySeries:
     snow: tuple[float, ...]  # in/hr
     temp: tuple[float, ...]
     code: tuple[int, ...]
+    wdir: tuple[float, ...] = ()  # degrees, meteorological (from)
 
     @property
     def hours(self) -> int:
@@ -81,7 +91,24 @@ class HourlySeries:
             snow_in_hr=snow,
             temp_f=None if math.isnan(temp) else temp,
             weather_code=self.code[nearest],
+            wind_dir_deg=self._direction(i, f),
         )
+
+    def _direction(self, i: int, f: float) -> float | None:
+        """Wind direction interpolated as a vector (so 350° and 10° average to
+        0°, not 180°)."""
+        if not self.wdir:
+            return None
+        j = i + 1 if self.hours > 1 and f > 0 else i
+        a, b = self.wdir[i], self.wdir[j]
+        if math.isnan(a) or math.isnan(b):
+            return None if math.isnan(a) and math.isnan(b) else (b if math.isnan(a) else a)
+        ra, rb = math.radians(a), math.radians(b)
+        x = (1 - f) * math.sin(ra) + f * math.sin(rb)
+        y = (1 - f) * math.cos(ra) + f * math.cos(rb)
+        if x == 0 and y == 0:
+            return a
+        return math.degrees(math.atan2(x, y)) % 360
 
     def hour(self, h: int) -> Conditions | None:
         if not 0 <= h < self.hours:
@@ -117,6 +144,7 @@ def parse_location(payload: dict, start: datetime, hours: int) -> HourlySeries:
         snow=_clean(h.get("snowfall"), hours),
         temp=_clean(h.get("temperature_2m"), hours),
         code=tuple(-1 if math.isnan(v) else int(v) for v in _clean(h.get("weather_code"), hours)),
+        wdir=_clean(h.get("wind_direction_10m"), hours),
     )
 
 
@@ -158,7 +186,7 @@ class OpenMeteoClient:
 
     @staticmethod
     def _key(p: LatLon, start: datetime, hours: int) -> str:
-        return f"wx:v1:{p[0]:.4f}:{p[1]:.4f}:{start:%Y%m%d%H}:{hours}"
+        return f"wx:v2:{p[0]:.4f}:{p[1]:.4f}:{start:%Y%m%d%H}:{hours}"
 
     def fetch(self, points: list[LatLon], start: datetime, hours: int) -> dict[LatLon, HourlySeries]:
         unique = list(dict.fromkeys(points))

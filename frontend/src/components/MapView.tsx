@@ -11,6 +11,9 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { checkpointsFor, selectedCheckpoints, useStore } from "../store";
 import { bounds, positionAt, riskSegments } from "../lib/geometry";
 import { paintHeatmap } from "../lib/heatmap";
+import { buildWindField, pixelsPerFrame, sampleWind, spawn, type Particle } from "../lib/wind";
+import { duration } from "../lib/format";
+import { tagSide } from "../lib/labels";
 import { ATLAS, BASEMAP_URL, pruneStyle } from "../lib/basemap";
 import { LEVEL_COLOR, LEVEL_LABEL } from "../lib/palette";
 import { clock, weatherText } from "../lib/format";
@@ -55,6 +58,12 @@ function fitPadding(map?: MLMap): maplibregl.PaddingOptions {
 
 const HEAT_OPACITY = 0.85;
 
+const POINTS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+/** 16-point compass name for a meteorological wind direction. */
+export function compass(deg: number): string {
+  return POINTS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
+}
+
 /** Top-down tractor-trailer, nose up (north); rotated to the road heading. */
 const TRUCK_SVG = `<svg viewBox="0 0 20 40" width="16" height="32" aria-hidden="true"><rect x="2.5" y="12" width="15" height="26" rx="2" fill="#fbfbf2" stroke="#13242e" stroke-width="1.6"/><rect x="4" y="2" width="12" height="9" rx="3" fill="var(--cab,#13242e)" stroke="#13242e" stroke-width="1.2"/><path d="M5.5 5h9" stroke="#bfe3ee" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 
@@ -69,7 +78,7 @@ export function checkpointHtml(cp: CheckpointDTO, routeId: string): string {
   const eta = `<div class="pop-eta">ETA ${esc(clock(cp.eta))}</div>`;
   if (!c) return head + eta;
   const rows = [
-    ["Wind", `${c.wind_mph.toFixed(0)} mph${c.gust_mph ? ` <span class="dim">(gusts ${c.gust_mph.toFixed(0)})</span>` : ""}`],
+    ["Wind", `${c.wind_mph.toFixed(0)} mph${c.wind_dir != null ? ` from ${compass(c.wind_dir)}` : ""}${c.gust_mph ? ` <span class="dim">(gusts ${c.gust_mph.toFixed(0)})</span>` : ""}`],
     ["Rain", `${c.rain_in_hr.toFixed(2)} in/hr`],
     ["Snow", `${c.snow_in_hr.toFixed(2)} in/hr`],
     ["Sky", `${esc(weatherText(c.weather_code))}${c.temp_f != null ? ` · ${c.temp_f.toFixed(0)}°F` : ""}`],
@@ -136,6 +145,7 @@ export function MapView() {
     });
     map.touchZoomRotate.disableRotation();
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+    map.addControl(new maplibregl.ScaleControl({ unit: "imperial", maxWidth: 120 }), "bottom-right");
     mapRef.current = map;
     // Exposed for end-to-end tests and debugging (read-only use).
     (window as unknown as { __map?: MLMap }).__map = map;
@@ -143,7 +153,36 @@ export function MapView() {
     popup.current = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12, maxWidth: "260px", className: "cp-popup" });
 
     map.on("load", () => {
+      const attrib = map.getContainer().querySelector(".maplibregl-compact-show");
+      attrib?.classList.remove("maplibregl-compact-show");
+      attrib?.removeAttribute("open");
       const firstSymbol = map.getStyle().layers?.find((l: LayerSpecification) => l.type === "symbol")?.id;
+      // Shaded relief (AWS Terrain Tiles, Terrarium encoding): mountain passes
+      // are where winter weather bites, so the terrain is worth seeing.
+      const firstRoad = map.getStyle().layers?.find((l: LayerSpecification) => /^(tunnel|road|bridge)_/.test(l.id))?.id;
+      map.addSource("terrain", {
+        type: "raster-dem",
+        tiles: ["https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        maxzoom: 11,
+        encoding: "terrarium",
+        attribution: "Terrain: Mapzen, AWS Open Data",
+      });
+      map.addLayer(
+        {
+          id: "relief",
+          type: "hillshade",
+          source: "terrain",
+          paint: {
+            "hillshade-exaggeration": 0.42,
+            "hillshade-shadow-color": "rgba(92, 64, 34, 0.55)",
+            "hillshade-highlight-color": "rgba(255, 253, 240, 0.55)",
+            "hillshade-accent-color": "rgba(168, 85, 27, 0.25)",
+            "hillshade-illumination-direction": 315,
+          },
+        },
+        firstRoad,
+      );
       map.addSource("routes", { type: "geojson", data: EMPTY, lineMetrics: false });
       map.addSource("checkpoints", { type: "geojson", data: EMPTY, promoteId: "idx" });
       const SEL: maplibregl.FilterSpecification = ["==", ["get", "selected"], 1];
@@ -268,6 +307,11 @@ export function MapView() {
       const el = document.createElement("div");
       el.className = `endpoint endpoint-${kind}`;
       el.title = p.label;
+      const { side, align } = tagSide(p, kind === "origin", routes);
+      const tag = document.createElement("span");
+      tag.className = `endpoint-tag is-${side} is-${align}`;
+      tag.textContent = p.label.split(",")[0];
+      el.appendChild(tag);
       el.setAttribute("aria-label", `${kind}: ${p.label}`);
       markers.current.push(new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map));
     }
@@ -282,7 +326,7 @@ export function MapView() {
         { padding: fitPadding(map), duration: 600, maxZoom: 9 },
       );
     }
-  }, [origin, destination, ready]);
+  }, [origin, destination, routes, ready]);
 
   // ---- fit to new routes ------------------------------------------------
   useEffect(() => {
@@ -322,6 +366,107 @@ export function MapView() {
     });
 
   }, [routes, intervals, selectedId, interval, ready]);
+
+  // ---- wind particles: streaks drifting with the forecast wind -----------
+  // A 2D canvas between the map and its markers, driven by its own rAF loop:
+  // particles live in lattice coordinates, and one linear transform per frame
+  // (two projected corners) maps them to pixels, so ~1k particles cost well
+  // under a millisecond and the WebGL map is never redrawn for them.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !heatmap) return;
+    const field = buildWindField(heatmap);
+    if (!field || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const canvas = document.createElement("canvas");
+    canvas.className = "wind-canvas";
+    map.getCanvasContainer().insertBefore(canvas, map.getCanvas().nextSibling);
+    const ctx = canvas.getContext("2d")!;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const resize = () => {
+      const el = map.getContainer();
+      canvas.width = el.clientWidth * dpr;
+      canvas.height = el.clientHeight * dpr;
+      canvas.style.width = `${el.clientWidth}px`;
+      canvas.style.height = `${el.clientHeight}px`;
+    };
+    resize();
+    let moving = false;
+    const onStart = () => (moving = true);
+    const onEnd = () => (moving = false);
+    map.on("resize", resize);
+    map.on("movestart", onStart);
+    map.on("moveend", onEnd);
+
+    // density per screen area: a phone gets a few hundred streaks, a desktop ~1k
+    const el0 = map.getContainer();
+    const count = Math.round(Math.min(1200, Math.max(220, (el0.clientWidth * el0.clientHeight) / 1100)));
+    const ps: Particle[] = Array.from({ length: count }, () => {
+      const p = spawn(field, { col: 0, row: 0, age: 0, life: 0 });
+      p.age = Math.floor(Math.random() * p.life); // stagger respawns
+      return p;
+    });
+    const tl = heatmap.corners[0] as [number, number];
+    const br = heatmap.corners[2] as [number, number];
+    const tmp = { dx: 0, dy: 0, speed: 0 };
+    const buckets: Path2D[] = [];
+    const STYLES = ["rgba(19,36,46,0.22)", "rgba(19,36,46,0.42)", "rgba(19,36,46,0.68)", "rgba(179,18,46,0.85)"];
+    let cleared = true;
+    let raf = 0;
+    const frame = () => {
+      raf = requestAnimationFrame(frame);
+      const st = useStore.getState();
+      const active = st.showHeatmap && (st.layer === "wind" || st.layer === "risk");
+      if (!active) {
+        if (!cleared) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        cleared = true;
+        return;
+      }
+      cleared = false;
+      const a = map.project(tl);
+      const b = map.project(br);
+      const sx = (b.x - a.x) / field.cols;
+      const sy = (b.y - a.y) / field.rows;
+      if (moving) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      } else {
+        // fade the previous frame so streaks leave short trails
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.fillStyle = "rgba(0,0,0,0.11)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.globalCompositeOperation = "source-over";
+      }
+      for (let i = 0; i < 4; i++) buckets[i] = new Path2D();
+      for (const p of ps) {
+        const w = sampleWind(field, p.col, p.row, st.hour, tmp);
+        if (!w || ++p.age > p.life) {
+          spawn(field, p);
+          continue;
+        }
+        const step = pixelsPerFrame(w.speed);
+        const x0 = (a.x + (p.col + 0.5) * sx) * dpr;
+        const y0 = (a.y + (p.row + 0.5) * sy) * dpr;
+        p.col += (w.dx * step) / sx;
+        p.row += (w.dy * step) / sy;
+        const k = w.speed >= 45 ? 3 : w.speed >= 25 ? 2 : w.speed >= 12 ? 1 : 0;
+        buckets[k].moveTo(x0, y0);
+        buckets[k].lineTo((a.x + (p.col + 0.5) * sx) * dpr, (a.y + (p.row + 0.5) * sy) * dpr);
+      }
+      ctx.lineCap = "round";
+      ctx.lineWidth = 1.4 * dpr;
+      for (let i = 0; i < 4; i++) {
+        ctx.strokeStyle = STYLES[i];
+        ctx.stroke(buckets[i]);
+      }
+    };
+    raf = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(raf);
+      map.off("resize", resize);
+      map.off("movestart", onStart);
+      map.off("moveend", onEnd);
+      canvas.remove();
+    };
+  }, [heatmap, ready]);
 
   // ---- highlighter stroke: drawn along the selected route ----------------
   useEffect(() => {
@@ -372,7 +517,7 @@ export function MapView() {
       const p = positionAt(r, r.vertex_times[r.vertex_times.length - 1] * 0.42);
       const el = document.createElement("button");
       el.className = `route-chip-marker${r.id === selectedId ? " is-selected" : ""}`;
-      el.textContent = r.id;
+      el.innerHTML = `<b>${r.id}</b><span>${duration(r.travel_s)}</span>`;
       el.setAttribute("aria-label", `Select route ${r.id}`);
       el.onclick = () => useStore.getState().select(r.id);
       chips.current.push(new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map));

@@ -70,6 +70,17 @@ test("plans a trip end-to-end with no console errors", async ({ page }) => {
   expect(drawn.segments).toBeGreaterThan(10);
   expect(drawn.heat).toBe(true);
 
+  // wind streaks animate over the corridor (the recording carries directions)
+  await expect(page.locator(".wind-canvas")).toHaveCount(1);
+  const inked = await page.waitForFunction(() => {
+    const c = document.querySelector<HTMLCanvasElement>(".wind-canvas");
+    const d = c?.getContext("2d")?.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; d && i < d.length; i += 4) if (d[i] > 0) n++;
+    return n > 200;
+  });
+  expect(await inked.jsonValue()).toBe(true);
+
   // share link encodes the trip
   expect(page.url()).toContain("from=");
   expect(errors).toEqual([]);
@@ -124,7 +135,26 @@ test("shared link restores and auto-plans the trip", async ({ page }) => {
     "?from=39.73920%2C-104.99030%2CDenver%2C+Colorado&to=40.76080%2C-111.89100%2CSalt+Lake+City%2C+Utah&load=30000";
   await page.goto("/" + q);
   await expect(page.getByTestId("timings")).toBeVisible({ timeout: 15_000 });
+  const ticket = page.getByRole("region", { name: "Trip" });
+  await expect(ticket).toContainText("Salt Lake City");
+  await expect(ticket).toContainText("30,000 lb");
+});
+
+test("the form folds into a trip ticket and unfolds to edit", async ({ page }) => {
+  await page.goto("/");
+  await planDemo(page);
+  const ticket = page.getByRole("region", { name: "Trip" });
+  await expect(ticket).toContainText("Denver");
+  await expect(ticket).toContainText("Salt Lake City");
+  await expect(page.getByRole("form", { name: "Trip details" })).toHaveCount(0);
+
+  await ticket.getByRole("button", { name: "Edit trip" }).click();
   await expect(page.getByRole("combobox", { name: /destination/i })).toHaveValue("Salt Lake City, Utah");
+  // results stay visible underneath while editing
+  await expect(page.getByRole("list", { name: "Route options" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to results" }).click();
+  await expect(page.getByRole("region", { name: "Trip" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Trip details" })).toHaveCount(0);
 });
 
 test("server validation error is shown, not swallowed", async ({ page }) => {

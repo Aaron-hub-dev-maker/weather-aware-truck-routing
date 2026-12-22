@@ -47,6 +47,7 @@ export interface Conditions {
   snow_in_hr: number;
   temp_f: number | null;
   weather_code: number | null;
+  wind_dir?: number | null;
 }
 
 export interface CheckpointDTO {
@@ -121,6 +122,7 @@ export interface Heatmap {
   wind: number[];
   rain: number[];
   snow: number[];
+  wdir?: number[]; // wind direction (deg, "from"); absent in older payloads
 }
 
 export type PlanEvent =

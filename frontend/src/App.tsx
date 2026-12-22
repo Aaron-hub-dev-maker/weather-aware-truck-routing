@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { useStore, type Stage } from "./store";
+import { useStore } from "./store";
 import { TripForm } from "./components/TripForm";
+import { TripTicket } from "./components/TripTicket";
+import { HeroBand } from "./components/HeroBand";
 import { CheckpointList, DepartureAdvisor, IntervalToggle, RecommendationBanner, RouteCards } from "./components/Results";
 import { TimeScrubber } from "./components/TimeScrubber";
 import { health } from "./lib/api";
@@ -11,37 +13,51 @@ import { LEVELS } from "./lib/types";
 
 const MapView = lazy(() => import("./components/MapView").then((m) => ({ default: m.MapView })));
 
-const STAGES: { id: Stage; label: string }[] = [
-  { id: "routing", label: "Truck routes" },
-  { id: "weather", label: "Forecast at each ETA" },
-  { id: "analysis", label: "Risk and recommendation" },
-  { id: "advisor", label: "Departure window" },
-  { id: "heatmap", label: "Corridor heatmap" },
-];
-
-function Progress() {
+function Timings() {
   const status = useStore((s) => s.status);
-  const done = useStore((s) => s.stagesDone);
   const timings = useStore((s) => s.plan.timings);
-  if (status !== "loading" && !timings) return null;
-  if (status !== "loading" && timings)
-    return (
-      <div className="meta-row">
-        <p className="timings" data-testid="timings" title={`Routes ${(timings.routing / 1000).toFixed(1)} s · forecasts ${((timings.weather - timings.routing) / 1000).toFixed(1)} s`}>
-          Planned in {(timings.heatmap / 1000).toFixed(1)} s
-        </p>
-        <ShareButton />
-      </div>
-    );
-  const current = STAGES.find((s) => !done.includes(s.id))?.id;
+  if (status === "loading" || !timings) return null;
   return (
-    <ol className="progress" aria-live="polite" aria-label="Planning progress">
-      {STAGES.map((s) => (
-        <li key={s.id} className={done.includes(s.id) ? "is-done" : s.id === current ? "is-active" : ""}>
-          {s.label}
-        </li>
+    <div className="meta-row">
+      <p className="timings" data-testid="timings" title={`Routes ${(timings.routing / 1000).toFixed(1)} s · forecasts ${((timings.weather - timings.routing) / 1000).toFixed(1)} s`}>
+        Planned in {(timings.heatmap / 1000).toFixed(1)} s
+      </p>
+      <ShareButton />
+    </div>
+  );
+}
+
+/** Placeholder lanes while the first routes are on their way. */
+function SkeletonLanes() {
+  return (
+    <div className="skeleton" aria-hidden>
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="sk-lane" style={{ animationDelay: `${i * 120}ms` }}>
+          <i className="sk-chip" />
+          <i className="sk-line sk-w60" />
+          <i className="sk-line sk-w90" />
+          <i className="sk-bar" />
+        </div>
       ))}
-    </ol>
+    </div>
+  );
+}
+
+/** Decorative atlas compass rose (the map never rotates, so north is up). */
+function CompassRose() {
+  return (
+    <svg className="compass" viewBox="0 0 64 64" aria-hidden>
+      <circle cx="32" cy="32" r="22" fill="rgba(251,251,242,0.85)" stroke="#13242e" strokeWidth="1.2" />
+      <circle cx="32" cy="32" r="17" fill="none" stroke="#a8551b" strokeWidth="0.8" strokeDasharray="1.5 2.2" />
+      <path d="M32 6 L36 32 L32 30 L28 32 Z" fill="#13242e" />
+      <path d="M32 58 L28 32 L32 34 L36 32 Z" fill="#fbfbf2" stroke="#13242e" strokeWidth="1" />
+      <path d="M6 32 L32 28 L30 32 L32 36 Z" fill="#fbfbf2" stroke="#13242e" strokeWidth="1" />
+      <path d="M58 32 L32 36 L34 32 L32 28 Z" fill="#13242e" />
+      <circle cx="32" cy="32" r="2.4" fill="#d6127e" />
+      <text x="32" y="5.5" textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#13242e">
+        N
+      </text>
+    </svg>
   );
 }
 
@@ -163,9 +179,28 @@ export default function App() {
   const routes = useStore((s) => s.plan.routes);
   const provider = useStore((s) => s.plan.provider);
   const fallback = useStore((s) => s.plan.fallbackReason);
-  const loadLb = useStore((s) => s.plan.loadLb);
   const interval = useStore((s) => s.interval);
   const server = useServer();
+  // After a plan starts the form folds into a trip ticket so results come
+  // first; "Edit trip" unfolds it again.
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (status === "loading") setEditing(false);
+  }, [status]);
+  const showForm = editing || (routes.length === 0 && status !== "loading");
+  // Desktop: the panel scrolls on its own. If folding the form leaves the
+  // ticket above the panel's view, bring it back. (Phones are handled in the
+  // form's submit, before the fold.)
+  useEffect(() => {
+    if (showForm) return;
+    const el = document.querySelector<HTMLElement>(".ticket");
+    const panel = el?.closest<HTMLElement>(".panel");
+    if (!el || !panel || getComputedStyle(panel).overflowY === "visible") return;
+    if (el.getBoundingClientRect().top < panel.getBoundingClientRect().top) {
+      const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+    }
+  }, [showForm]);
 
   // Restore a shared trip from the URL and plan it straight away.
   useEffect(() => {
@@ -184,30 +219,22 @@ export default function App() {
   return (
     <div className="app">
       <aside className="panel" aria-label="Trip planner">
-        <header className="mast">
-          <svg className="mark" viewBox="0 0 40 40" aria-hidden>
-            <path d="M4 5 Q20 1 36 5 V17 Q36 31 20 37 Q4 31 4 17 Z" fill="#13242e" />
-            <path d="M10 27 C15 15 20 26 24 18 S29 12 31 11" fill="none" stroke="#d6127e" strokeWidth="3.2" strokeLinecap="round" />
-            <circle cx="10" cy="27" r="2.6" fill="#fbfbf2" />
-            <circle cx="31" cy="11" r="2.6" fill="#fbfbf2" />
-          </svg>
-          <div className="mast-text">
-            <h1>Weather-Aware Truck Routing</h1>
-            <p className={`status status-${server.state}`}>
-              <i aria-hidden />
-              {server.state === "ok"
-                ? `Live · ${server.provider === "tomtom" ? "TomTom truck routing" : "OSRM routing"} · Open-Meteo forecasts`
-                : server.state === "waking"
-                  ? "Waking the routing server, about 30 s on free hosting…"
-                  : server.state === "down"
-                    ? "Routing server isn't responding; try again shortly"
-                    : "Connecting…"}
-            </p>
-          </div>
-        </header>
+        <HeroBand>
+          <h1>Weather-Aware Truck Routing</h1>
+          <p className={`status status-${server.state}`}>
+            <i aria-hidden />
+            {server.state === "ok"
+              ? `Live · ${server.provider === "tomtom" ? "TomTom truck routing" : "OSRM routing"} · Open-Meteo forecasts`
+              : server.state === "waking"
+                ? "Waking the routing server, about 30 s on free hosting…"
+                : server.state === "down"
+                  ? "Routing server isn't responding; try again shortly"
+                  : "Connecting…"}
+          </p>
+        </HeroBand>
 
-        <TripForm />
-        <Progress />
+        {showForm ? <TripForm onClose={editing && routes.length > 0 ? () => setEditing(false) : undefined} /> : <TripTicket onEdit={() => setEditing(true)} />}
+        <Timings />
 
         {status === "error" && error && (
           <div className="alert" role="alert">
@@ -220,9 +247,7 @@ export default function App() {
             <div className="results-head">
               <h2>
                 {routes.length} route{routes.length > 1 ? "s" : ""}
-                <span className="h-note">
-                  {provider === "tomtom" ? "TomTom truck routing" : "OSRM"} · {loadLb.toLocaleString()} lb
-                </span>
+                <span className="h-note">{provider === "tomtom" ? "TomTom truck routing" : "OSRM routing"}</span>
               </h2>
               <IntervalToggle />
             </div>
@@ -237,6 +262,7 @@ export default function App() {
           </>
         )}
 
+        {routes.length === 0 && status === "loading" && <SkeletonLanes />}
         {routes.length === 0 && status !== "loading" && <Legend />}
         <footer className="credits">Routing © TomTom, OSRM · Weather © Open-Meteo · Map © CARTO, OpenStreetMap contributors</footer>
       </aside>
@@ -246,6 +272,7 @@ export default function App() {
           <MapView />
         </Suspense>
         <MapKey />
+        <CompassRose />
         {routes.length > 0 && <TimeScrubber />}
       </main>
     </div>

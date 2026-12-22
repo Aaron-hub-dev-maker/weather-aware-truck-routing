@@ -262,3 +262,11 @@ def test_advisor_suggests_waiting_out_a_moderate_stretch(mock_apis):
     sug = d["advisor"]["suggestion"]
     assert sug is not None and sug["shift_h"] >= 8
     assert "Moderate" in sug["message"]
+
+
+def test_heatmap_and_checkpoints_carry_wind_direction(upstream):
+    d = post(Client(), body()).json()
+    h = d["heatmap"]
+    assert len(h["wdir"]) == len(h["risk"]) and 270 in h["wdir"]
+    cp = d["analysis"]["checkpoints"]["A"][1]
+    assert cp["conditions"]["wind_dir"] == 270

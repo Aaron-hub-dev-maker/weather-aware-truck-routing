@@ -315,6 +315,7 @@ def serialize_checkpoint(c: Checkpoint, assessed: tuple) -> dict:
             "conditions": {
                 "wind_mph": round(cond.wind_mph, 1),
                 "gust_mph": None if cond.gust_mph is None else round(cond.gust_mph, 1),
+                "wind_dir": None if cond.wind_dir_deg is None else round(cond.wind_dir_deg),
                 "rain_in_hr": round(cond.rain_in_hr, 3),
                 "snow_in_hr": round(cond.snow_in_hr, 3),
                 "temp_f": None if cond.temp_f is None else round(cond.temp_f, 1),
@@ -406,7 +407,7 @@ def serialize_recommendation(rec: Recommendation, cands: dict[str, Candidate]) -
 def serialize_heatmap(lattice, grid_series: dict, req: PlanRequest) -> dict:
     """Flattened, node-major arrays: value[node * (H+1) + hour]."""
     hours = HEATMAP_HOURS + 1
-    risk, wind, rain, snow = [], [], [], []
+    risk, wind, rain, snow, wdir = [], [], [], [], []
     for _, _, p in lattice.nodes:
         s = grid_series.get(p)
         for h in range(hours):
@@ -416,11 +417,13 @@ def serialize_heatmap(lattice, grid_series: dict, req: PlanRequest) -> dict:
                 wind.append(-1)
                 rain.append(-1)
                 snow.append(-1)
+                wdir.append(-1)
                 continue
             risk.append(round(continuous_score(cond, req.load_lb), 2))
             wind.append(round(cond.wind_mph))
             rain.append(round(cond.rain_in_hr, 3))
             snow.append(round(cond.snow_in_hr, 3))
+            wdir.append(-1 if cond.wind_dir_deg is None else round(cond.wind_dir_deg))
     nw, se = lattice.bounds()
     return {
         "start": _iso(req.departure),
@@ -434,4 +437,6 @@ def serialize_heatmap(lattice, grid_series: dict, req: PlanRequest) -> dict:
         "wind": wind,
         "rain": rain,
         "snow": snow,
+        # wind direction in degrees (from), for the animated wind particles
+        "wdir": wdir,
     }

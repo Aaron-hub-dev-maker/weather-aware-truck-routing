@@ -10,7 +10,9 @@ export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
   fullyParallel: true,
-  workers: process.env.CI ? 2 : 3,
+  // each browser runs a GPU-backed WebGL map plus the wind-particle canvas;
+  // more than two at once saturates a laptop GPU and stalls the first wave
+  workers: 2,
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"]],
   use: {
