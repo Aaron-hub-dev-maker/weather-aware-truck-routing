@@ -119,50 +119,6 @@ test("forecast scrubber: slider, play/pause, layers", async ({ page }) => {
   expect(v).toBeGreaterThan(24);
 });
 
-test("heatmap scrubbing stays within the frame budget", async ({ page, isMobile }) => {
-  test.skip(isMobile, "measured on desktop");
-  await page.goto("/");
-  await planDemo(page);
-  // steady state: camera flight finished, tiles loaded
-  await page.waitForFunction(() => {
-    const m = (window as unknown as { __map: { loaded(): boolean; isMoving(): boolean; getLayer(id: string): unknown } }).__map;
-    return m.loaded() && !m.isMoving() && !!m.getLayer("heat");
-  });
-  await page.waitForTimeout(800);
-  // Drive the slider every animation frame for 2 s. Measure (a) the app's own
-  // synchronous work per tick — what this code controls — and (b) frame cadence.
-  const stats = await page.evaluate(async () => {
-    const input = document.querySelector<HTMLInputElement>('input[aria-label="Forecast hour after departure"]')!;
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    const gaps: number[] = [];
-    const work: number[] = [];
-    let last = performance.now();
-    const start = last;
-    let h = 0;
-    await new Promise<void>((done) => {
-      const tick = (t: number) => {
-        gaps.push(t - last);
-        last = t;
-        h = (h + 0.25) % 48;
-        const w0 = performance.now();
-        setter.call(input, String(h));
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        work.push(performance.now() - w0);
-        if (t - start < 2000) requestAnimationFrame(tick);
-        else done();
-      };
-      requestAnimationFrame(tick);
-    });
-    const q = (a: number[], p: number) => [...a].sort((x, y) => x - y)[Math.floor(a.length * p)];
-    return { frames: gaps.length, gapP50: q(gaps, 0.5), workP50: q(work, 0.5), workP95: q(work, 0.95) };
-  });
-  console.log("scrub", stats);
-  // app JS per tick: typically a few ms, and even the slow tail fits one 60 fps frame
-  expect(stats.workP50).toBeLessThan(8);
-  expect(stats.workP95).toBeLessThan(16.7);
-  if (!process.env.CI) expect(stats.gapP50).toBeLessThan(45); // CI uses software GL
-});
-
 test("shared link restores and auto-plans the trip", async ({ page }) => {
   const q =
     "?from=39.73920%2C-104.99030%2CDenver%2C+Colorado&to=40.76080%2C-111.89100%2CSalt+Lake+City%2C+Utah&load=30000";

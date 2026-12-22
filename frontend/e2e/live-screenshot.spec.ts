@@ -16,8 +16,8 @@ test("live screenshot", async ({ page }) => {
   await page.goto(LIVE + TRIP);
   await expect(page.getByTestId("timings")).toBeVisible({ timeout: 120_000 });
   await page.waitForFunction(() => {
-    const m = (window as unknown as { __map: { loaded(): boolean; isMoving(): boolean } }).__map;
-    return m.loaded() && !m.isMoving();
+    const m = (window as unknown as { __map?: { loaded(): boolean; isMoving(): boolean } }).__map;
+    return !!m && m.loaded() && !m.isMoving();
   });
   await page.getByRole("slider", { name: /forecast hour/i }).fill("5");
   await page.waitForTimeout(2500);

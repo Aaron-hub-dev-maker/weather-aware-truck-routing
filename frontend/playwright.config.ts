@@ -20,8 +20,16 @@ export default defineConfig({
     launchOptions: { args: process.env.CI ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : gpu },
   },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"], channel: "chromium", viewport: { width: 1440, height: 900 } } },
-    { name: "mobile", use: { ...devices["Pixel 7"], channel: "chromium" } },
+    { name: "desktop", testIgnore: /perf-budget/, use: { ...devices["Desktop Chrome"], channel: "chromium", viewport: { width: 1440, height: 900 } } },
+    { name: "mobile", testIgnore: /perf-budget/, use: { ...devices["Pixel 7"], channel: "chromium" } },
+    // timing checks run last and alone (see e2e/perf-budget.spec.ts)
+    {
+      name: "perf",
+      testMatch: /perf-budget/,
+      dependencies: ["desktop", "mobile"],
+      fullyParallel: false,
+      use: { ...devices["Desktop Chrome"], channel: "chromium", viewport: { width: 1440, height: 900 } },
+    },
   ],
   webServer: {
     command: "npm run build && npx vite preview --port 4173 --strictPort",
