@@ -132,3 +132,9 @@ describe("basemap pruning", () => {
     expect(out.layers.map((l) => l.id)).toEqual(["background", "water", "road_mot_fill_noramp", "place_city_r6", "roadname_major", "boundary_state"]);
   });
 });
+
+describe("truck heading", () => {
+  it("faces along the road (due east = 90°)", () => {
+    expect(positionAt(route("A"), 1200).bearing).toBeCloseTo(90, 0);
+  });
+});

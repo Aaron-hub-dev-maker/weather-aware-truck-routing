@@ -101,8 +101,8 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
   // text typed but no place chosen, and the user has moved on
   const unresolved = !focused && !value && text.trim().length > 0 && !pendingEnter.current && !loading;
   return (
-    <div className="relative">
-      <label htmlFor={id} className="field-label">
+    <div className={`place place-${dot}`}>
+      <label htmlFor={id} className="label">
         <span className={`dot dot-${dot}`} aria-hidden /> {label}
       </label>
       <input
@@ -138,10 +138,10 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
           setTimeout(() => setOpen(false), 120);
         }}
       />
-      {loading && <span className="spinner absolute right-3 top-[34px]" aria-hidden />}
-      {error && <p className="mt-1 text-xs text-red-300">{error}</p>}
+      {loading && <span className="spinner" aria-hidden />}
+      {error && <p className="field-msg is-error">{error}</p>}
       {unresolved && !error && (
-        <p id={`${id}-hint`} className="mt-1 text-xs text-amber-300">
+        <p id={`${id}-hint`} className="field-msg">
           Choose a place from the suggestions.
         </p>
       )}
@@ -166,7 +166,7 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
         </ul>
       )}
       {open && !loading && typed.current && text.trim().length >= 2 && results.length === 0 && (
-        <div className="suggestions px-3 py-2 text-sm text-slate-400">No places found</div>
+        <div className="suggestions suggestions-empty">No places found</div>
       )}
     </div>
   );

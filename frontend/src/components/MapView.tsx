@@ -11,7 +11,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { checkpointsFor, selectedCheckpoints, useStore } from "../store";
 import { bounds, positionAt, riskSegments } from "../lib/geometry";
 import { paintHeatmap } from "../lib/heatmap";
-import { BASEMAP_URL, pruneStyle } from "../lib/basemap";
+import { ATLAS, BASEMAP_URL, pruneStyle } from "../lib/basemap";
 import { LEVEL_COLOR, LEVEL_LABEL } from "../lib/palette";
 import { clock, weatherText } from "../lib/format";
 import type { CheckpointDTO, Heatmap, RouteDTO } from "../lib/types";
@@ -38,7 +38,7 @@ const levelColorExpr: maplibregl.ExpressionSpecification = [
 function fitPadding(map?: MLMap): maplibregl.PaddingOptions {
   const pad =
     window.innerWidth > 900
-      ? { top: 64, bottom: 190, left: 490, right: 72 }
+      ? { top: 72, bottom: 200, left: 470, right: 72 }
       : { top: 36, bottom: 170, left: 28, right: 28 };
   // never pad away more than ~70% of the canvas (short/landscape screens)
   const c = map?.getContainer();
@@ -53,6 +53,11 @@ function fitPadding(map?: MLMap): maplibregl.PaddingOptions {
   return pad;
 }
 
+const HEAT_OPACITY = 0.85;
+
+/** Top-down tractor-trailer, nose up (north); rotated to the road heading. */
+const TRUCK_SVG = `<svg viewBox="0 0 20 40" width="16" height="32" aria-hidden="true"><rect x="2.5" y="12" width="15" height="26" rx="2" fill="#fbfbf2" stroke="#13242e" stroke-width="1.6"/><rect x="4" y="2" width="12" height="9" rx="3" fill="var(--cab,#13242e)" stroke="#13242e" stroke-width="1.2"/><path d="M5.5 5h9" stroke="#bfe3ee" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
@@ -60,7 +65,7 @@ function esc(s: string): string {
 export function checkpointHtml(cp: CheckpointDTO, routeId: string): string {
   const lvl = cp.level;
   const c = cp.conditions;
-  const head = `<div class="pop-head"><span class="pill" style="--c:${lvl ? LEVEL_COLOR[lvl] : "#94a3b8"}">${lvl ? LEVEL_LABEL[lvl] : "No forecast"}</span><span>Route ${esc(routeId)} · mile ${Math.round(cp.mile)}</span></div>`;
+  const head = `<div class="pop-head"><span class="pill" style="--c:${lvl ? LEVEL_COLOR[lvl] : "#8a8f87"}">${lvl ? LEVEL_LABEL[lvl] : "No forecast"}</span><span>Route ${esc(routeId)} · mile ${Math.round(cp.mile)}</span></div>`;
   const eta = `<div class="pop-eta">ETA ${esc(clock(cp.eta))}</div>`;
   if (!c) return head + eta;
   const rows = [
@@ -95,6 +100,8 @@ export function MapView() {
   const heatSmall = useRef<HTMLCanvasElement | null>(null);
   const heatBuffer = useRef<ImageData | null>(null);
   const heatOf = useRef<Heatmap | null>(null);
+  const shownLayer = useRef(useStore.getState().layer);
+  const [heatTick, bumpHeat] = useState(0);
   const [ready, setReady] = useState(false);
 
   const routes = useStore((s) => s.plan.routes);
@@ -141,7 +148,15 @@ export function MapView() {
       map.addSource("checkpoints", { type: "geojson", data: EMPTY, promoteId: "idx" });
       const SEL: maplibregl.FilterSpecification = ["==", ["get", "selected"], 1];
       const ALT: maplibregl.FilterSpecification = ["==", ["get", "selected"], 0];
-      // Alternates: thin dashed risk-coloured lines, brighter while their card is hovered.
+      // Alternates: dashed risk-coloured lines on a paper-white casing.
+      map.addLayer({
+        id: "route-alt-case",
+        type: "line",
+        source: "routes",
+        filter: ALT,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#fbfbf2", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 4.5, 10, 7], "line-opacity": 0.9 },
+      });
       map.addLayer({
         id: "route-alt",
         type: "line",
@@ -155,19 +170,15 @@ export function MapView() {
           "line-dasharray": [2, 1.4],
         },
       });
-      // Selected route: soft glow + dark casing + crisp core.
+      // Selected route: a magenta highlighter stroke (drawn in, like marking up
+      // a paper atlas), then an ink casing and the risk-coloured core.
+      map.addSource("highlight", { type: "geojson", data: EMPTY });
       map.addLayer({
-        id: "route-glow",
+        id: "route-highlight",
         type: "line",
-        source: "routes",
-        filter: SEL,
+        source: "highlight",
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: {
-          "line-color": levelColorExpr,
-          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 12, 10, 22],
-          "line-blur": ["interpolate", ["linear"], ["zoom"], 4, 6, 10, 12],
-          "line-opacity": 0.35,
-        },
+        paint: { "line-color": ATLAS.route, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 13, 10, 24], "line-opacity": 0.28 },
       });
       map.addLayer({
         id: "route-casing",
@@ -175,7 +186,7 @@ export function MapView() {
         source: "routes",
         filter: SEL,
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#020617", "line-width": ["interpolate", ["linear"], ["zoom"], 4, 7, 10, 13], "line-opacity": 0.9 },
+        paint: { "line-color": ATLAS.ink, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 6.5, 10, 11] },
       });
       map.addLayer({
         id: "route-line",
@@ -183,7 +194,7 @@ export function MapView() {
         source: "routes",
         filter: SEL,
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": levelColorExpr, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 4, 10, 8] },
+        paint: { "line-color": levelColorExpr, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 3.8, 10, 7] },
       });
       map.addLayer({
         id: "route-hit",
@@ -206,8 +217,8 @@ export function MapView() {
             9,
             ["case", ["boolean", ["feature-state", "hover"], false], 10, 6],
           ],
-          "circle-stroke-color": ["case", ["boolean", ["feature-state", "hover"], false], "#ffffff", "#020617"],
-          "circle-stroke-width": ["case", ["boolean", ["feature-state", "hover"], false], 2.5, 1.5],
+          "circle-stroke-color": ["case", ["boolean", ["feature-state", "hover"], false], ATLAS.route, ATLAS.ink],
+          "circle-stroke-width": ["case", ["boolean", ["feature-state", "hover"], false], 3, 1.6],
         },
       });
       // keep heat under labels
@@ -312,6 +323,35 @@ export function MapView() {
 
   }, [routes, intervals, selectedId, interval, ready]);
 
+  // ---- highlighter stroke: drawn along the selected route ----------------
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const src = map.getSource("highlight") as GeoJSONSource | undefined;
+    if (!src) return;
+    const r = routes.find((x) => x.id === selectedId);
+    if (!r) {
+      src.setData(EMPTY);
+      return;
+    }
+    const full = r.geometry;
+    const put = (n: number) =>
+      src.setData({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: full.slice(0, Math.max(2, n)) } });
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      put(full.length);
+      return;
+    }
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / 800);
+      put(Math.ceil((1 - (1 - k) ** 3) * full.length)); // ease-out, like a marker stroke
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [routes, selectedId, ready]);
+
   // ---- hovered alternate (card or line): paint-only, no data rebuild -----
   useEffect(() => {
     const map = mapRef.current;
@@ -391,12 +431,12 @@ export function MapView() {
         id: "heat",
         type: "raster",
         source: "heat",
-        paint: { "raster-resampling": "linear", "raster-opacity": 0, "raster-fade-duration": 0, "raster-opacity-transition": { duration: 600 } },
+        paint: { "raster-resampling": "linear", "raster-opacity": 0, "raster-fade-duration": 0, "raster-opacity-transition": { duration: 450 } },
       },
       // under the basemap labels, so place names stay readable over the colour
       before && map.getLayer(before) ? before : "route-alt",
     );
-    requestAnimationFrame(() => map.getLayer("heat") && map.setPaintProperty("heat", "raster-opacity", 0.9));
+    requestAnimationFrame(() => map.getLayer("heat") && map.setPaintProperty("heat", "raster-opacity", HEAT_OPACITY));
   }, [heatmap, ready]);
 
   // ---- per-frame: heat image + truck positions ---------------------------
@@ -408,8 +448,18 @@ export function MapView() {
       const vis = showHeatmap ? "visible" : "none";
       if (map.getLayoutProperty("heat", "visibility") !== vis) map.setLayoutProperty("heat", "visibility", vis);
     }
+    if (layer !== shownLayer.current && map.getLayer("heat")) {
+      // crossfade between heatmap layers: fade out, swap the field, fade in
+      map.setPaintProperty("heat", "raster-opacity", 0);
+      const next = layer;
+      window.setTimeout(() => {
+        shownLayer.current = next;
+        bumpHeat((n) => n + 1); // repaint with the new layer
+        if (map.getLayer("heat")) map.setPaintProperty("heat", "raster-opacity", HEAT_OPACITY);
+      }, 190);
+    }
     if (showHeatmap && h && heatCanvas.current && heatSmall.current && heatBuffer.current && map.getSource("heat")) {
-      paintHeatmap(h, layer, hour, heatBuffer.current.data);
+      paintHeatmap(h, shownLayer.current, hour, heatBuffer.current.data);
       heatSmall.current.getContext("2d")!.putImageData(heatBuffer.current, 0, 0);
       const big = heatCanvas.current;
       const ctx = big.getContext("2d")!;
@@ -433,12 +483,13 @@ export function MapView() {
       if (!m) {
         const el = document.createElement("div");
         el.className = "truck-marker";
-        el.innerHTML = `<span class="t-id">${r.id}</span><span class="t-callout"></span>`;
+        el.innerHTML = `<span class="t-body">${TRUCK_SVG}<b>${r.id}</b></span><span class="t-callout"></span>`;
         m = new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map);
         trucks.current.set(r.id, m);
       }
       m.setLngLat([p.lon, p.lat]);
       const el = m.getElement();
+      (el.firstElementChild as HTMLElement).style.transform = `rotate(${p.bearing.toFixed(1)}deg)`;
       const isSel = r.id === selectedId;
       el.classList.toggle("is-selected", isSel);
       el.classList.toggle("is-hidden", hour === 0);
@@ -467,7 +518,7 @@ export function MapView() {
         trucks.current.delete(id);
       }
     }
-  }, [hour, layer, showHeatmap, routes, selectedId, interval, playing, heatmap, ready]);
+  }, [hour, layer, heatTick, showHeatmap, routes, selectedId, interval, playing, heatmap, ready]);
 
   // ---- hover: feature state + popup -------------------------------------
   const prevHover = useRef<number | null>(null);

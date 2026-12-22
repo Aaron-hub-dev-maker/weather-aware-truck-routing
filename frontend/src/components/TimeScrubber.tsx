@@ -1,10 +1,17 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { useStore } from "../store";
 import { RAMPS, rampCss } from "../lib/palette";
 import { clock } from "../lib/format";
+import { nightSpans } from "../lib/sun";
 import { RiskRibbon } from "./RiskRibbon";
 import type { HeatLayer } from "../lib/types";
 
+const ICONS: Record<HeatLayer, string> = {
+  risk: "M12 3 2.5 20h19L12 3Zm0 6v5m0 3v.5",
+  wind: "M3 8h11a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h7",
+  rain: "M7 13a5 5 0 1 1 9.9-1H17a3.5 3.5 0 0 1 0 7H7a4 4 0 0 1 0-6Zm1 8-1 2m5-2-1 2m5-2-1 2",
+  snow: "M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5",
+};
 const LAYERS: { id: HeatLayer; label: string }[] = [
   { id: "risk", label: "Risk" },
   { id: "wind", label: "Wind" },
@@ -13,11 +20,36 @@ const LAYERS: { id: HeatLayer; label: string }[] = [
 ];
 const HOURS_PER_SECOND = 4; // playback speed
 
-/** 0–48 h forecast scrubber. Playback runs on requestAnimationFrame with
+/** Hour ruler with shaded night bands for the corridor's midpoint. */
+const Ruler = memo(function Ruler({ start, maxHour, lat, lon }: { start: Date; maxHour: number; lat: number; lon: number }) {
+  const nights = useMemo(() => nightSpans(start, maxHour, lat, lon), [start, maxHour, lat, lon]);
+  const pct = (h: number) => `${(h / maxHour) * 100}%`;
+  const ticks = [];
+  for (let h = 0; h <= maxHour; h += 6) {
+    const t = new Date(start.getTime() + h * 3_600_000);
+    ticks.push({ h, label: h % 24 === 0 ? t.toLocaleDateString("en-US", { weekday: "short" }) : t.toLocaleTimeString("en-US", { hour: "numeric" }) });
+  }
+  return (
+    <div className="ruler" aria-hidden>
+      {nights.map(([a, b], i) => (
+        <span key={i} className="night" style={{ left: pct(a), width: pct(b - a) }} />
+      ))}
+      {ticks.map((t) => (
+        <span key={t.h} className={`tick ${t.h % 24 === 0 ? "major" : ""}`} style={{ left: pct(t.h) }}>
+          <em>{t.label}</em>
+        </span>
+      ))}
+    </div>
+  );
+});
+
+/** 0–48 h forecast timeline. Playback runs on requestAnimationFrame with
  * fractional hours, so the heatmap blends smoothly between forecast hours. */
 export function TimeScrubber() {
   const heatmap = useStore((s) => s.plan.heatmap);
   const heatmapNote = useStore((s) => s.plan.heatmapNote);
+  const routes = useStore((s) => s.plan.routes);
+  const selectedId = useStore((s) => s.selectedId);
   const hour = useStore((s) => s.hour);
   const setHour = useStore((s) => s.setHour);
   const playing = useStore((s) => s.playing);
@@ -50,15 +82,20 @@ export function TimeScrubber() {
     };
   }, [playing, max, setHour, setPlaying]);
 
-  const start = heatmap ? new Date(heatmap.start) : null;
+  const start = useMemo(() => (heatmap ? new Date(heatmap.start) : routes[0] ? new Date(routes[0].departure) : null), [heatmap, routes]);
   const at = start ? new Date(start.getTime() + hour * 3600_000) : null;
   const ramp = RAMPS[layer];
+  const mid = useMemo(() => {
+    const r = routes.find((x) => x.id === selectedId) ?? routes[0];
+    const g = r?.geometry[Math.floor((r?.geometry.length ?? 0) / 2)];
+    return g ? { lon: g[0], lat: g[1] } : { lon: -98, lat: 39 };
+  }, [routes, selectedId]);
 
   return (
-    <div className="scrubber" aria-label="Forecast time controls">
-      <div className="flex items-center gap-3">
+    <div className="dock" aria-label="Forecast time controls">
+      <div className="dock-row">
         <button
-          className="play-btn"
+          className="play"
           disabled={!heatmap}
           onClick={() => {
             if (!playing && hour >= max) setHour(0);
@@ -66,15 +103,16 @@ export function TimeScrubber() {
           }}
           aria-label={playing ? "Pause forecast animation" : "Play forecast animation"}
         >
-          {playing ? "❚❚" : "▶"}
+          <svg viewBox="0 0 24 24" aria-hidden>
+            {playing ? <path d="M8 5v14M16 5v14" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /> : <path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor" />}
+          </svg>
         </button>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between gap-2 text-xs">
-            <span className="font-semibold tabular-nums text-slate-100">
-              T+{hour.toFixed(hour % 1 === 0 ? 0 : 1)} h{at && <span className="ml-2 font-normal text-slate-400">{clock(at)}</span>}
-            </span>
-            <span className="hint text-slate-400">{heatmap ? "ribbon = selected route's risk over time" : heatmapNote ?? "heatmap loading…"}</span>
-          </div>
+        <div className="readout">
+          <b className="num">T+{hour.toFixed(hour % 1 === 0 ? 0 : 1)} h</b>
+          {at && <span>{clock(at)}</span>}
+        </div>
+        <div className="timeline">
+          {start && <Ruler start={start} maxHour={max} lat={mid.lat} lon={mid.lon} />}
           <RiskRibbon maxHour={max} />
           <input
             type="range"
@@ -92,34 +130,33 @@ export function TimeScrubber() {
             }}
             style={{ "--fill": `${(hour / max) * 100}%` } as React.CSSProperties}
           />
-          <div className="flex justify-between text-[10px] text-slate-400" aria-hidden>
-            {[0, 12, 24, 36, 48].map((h) => (
-              <span key={h}>{h}h</span>
-            ))}
-          </div>
         </div>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <div className="segmented" role="group" aria-label="Heatmap layer">
+      <div className="dock-row dock-foot">
+        <div className="seg seg-icons" role="group" aria-label="Heatmap layer">
           {LAYERS.map((l) => (
-            <button key={l.id} type="button" aria-pressed={layer === l.id && show} className={layer === l.id && show ? "is-on" : ""} onClick={() => setLayer(l.id)}>
+            <button key={l.id} type="button" aria-pressed={layer === l.id && show} onClick={() => setLayer(l.id)}>
+              <svg viewBox="0 0 24 24" aria-hidden>
+                <path d={ICONS[l.id]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
               {l.label}
             </button>
           ))}
-          <button type="button" aria-pressed={!show} className={!show ? "is-on" : ""} onClick={() => setShow(false)}>
+          <button type="button" aria-pressed={!show} onClick={() => setShow(false)}>
             Off
           </button>
         </div>
-        <div className="legend ml-auto min-w-[160px] flex-1">
-          <div className="h-2 rounded-full" style={{ background: rampCss(layer) }} />
-          <div className="mt-0.5 flex justify-between text-[10px] text-slate-400">
+        <div className="ramp">
+          <div className="ramp-bar" style={{ background: rampCss(layer) }} />
+          <div className="ramp-ticks">
             {ramp.ticks.map((t) => (
               <span key={t.label}>{t.label}</span>
             ))}
           </div>
         </div>
-        <span className="text-[10px] text-slate-400">{ramp.unit}</span>
+        <span className="ramp-unit">{ramp.unit}</span>
       </div>
+      {!heatmap && <p className="dock-note">{heatmapNote ?? "Loading the 48-hour forecast field…"}</p>}
     </div>
   );
 }

@@ -52,88 +52,77 @@ export function TripForm() {
   const now = toLocalInput(new Date(Date.now() - 30 * 60 * 1000));
   const max = toLocalInput(new Date(Date.now() + 7 * 24 * 3600 * 1000 - 60_000));
   const canPlan = !!s.origin && !!s.destination && !busy;
+  const fill = (Math.min(s.loadLb, 50000) / 50000) * 100;
 
   return (
     <form
-      className="space-y-3"
+      className="trip"
       onSubmit={(e) => {
         e.preventDefault();
         if (canPlan) void s.run();
       }}
       aria-label="Trip details"
     >
-      <div className="relative space-y-2">
+      <div className="legs">
         <PlaceInput label="Origin" dot="origin" value={s.origin} onChange={s.setOrigin} placeholder="City, address or warehouse" />
         <PlaceInput label="Destination" dot="destination" value={s.destination} onChange={s.setDestination} placeholder="Where is the load going?" />
-        <button type="button" className="swap-btn" onClick={s.swap} aria-label="Swap origin and destination" title="Swap">
-          ⇅
+        <button type="button" className="swap" onClick={s.swap} aria-label="Swap origin and destination" title="Swap">
+          <svg viewBox="0 0 24 24" aria-hidden>
+            <path d="M8 4v15m0 0-3.5-3.5M8 19l3.5-3.5M16 20V5m0 0-3.5 3.5M16 5l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
       </div>
 
-      <div className="grid grid-cols-[1fr_auto] gap-2">
-        <div>
-          <label htmlFor="departure" className="field-label">
-            Departure <span className="text-slate-400">({tzName()})</span>
+      <div className="when">
+        <div className="grow">
+          <label htmlFor="departure" className="label">
+            Departure <span className="label-note">{tzName()}</span>
           </label>
-          <input
-            id="departure"
-            type="datetime-local"
-            className="field"
-            value={s.departure}
-            min={now}
-            max={max}
-            onChange={(e) => s.setDeparture(e.target.value)}
-            required
-          />
+          <input id="departure" type="datetime-local" className="field" value={s.departure} min={now} max={max} onChange={(e) => s.setDeparture(e.target.value)} required />
         </div>
-        <button type="button" className="btn-ghost self-end" onClick={() => s.setDeparture(toLocalInput(new Date()))}>
+        <button type="button" className="btn-quiet" onClick={() => s.setDeparture(toLocalInput(new Date()))}>
           Now
         </button>
       </div>
 
-      <div>
-        <div className="flex items-baseline justify-between">
-          <label htmlFor="load" className="field-label">
+      <div className="load">
+        <div className="load-head">
+          <label htmlFor="load" className="label">
             Load weight
           </label>
-          <output htmlFor="load" className="text-sm font-semibold tabular-nums text-slate-100">
+          <output htmlFor="load" className="load-value num">
             {lb(s.loadLb)}
           </output>
         </div>
-        <input
-          id="load"
-          type="range"
-          min={0}
-          max={50000}
-          step={500}
-          value={Math.min(s.loadLb, 50000)}
-          onChange={(e) => s.setLoad(Number(e.target.value))}
-          className="range"
-          aria-valuetext={lb(s.loadLb)}
-          style={{ "--fill": `${(Math.min(s.loadLb, 50000) / 50000) * 100}%` } as React.CSSProperties}
-        />
-        <div className="relative h-4 text-[10px] text-slate-400" aria-hidden>
-          <span className="tick" style={{ left: "60%" }}>
-            30k · wind rule
+        <div className="load-track">
+          <input
+            id="load"
+            type="range"
+            min={0}
+            max={50000}
+            step={500}
+            value={Math.min(s.loadLb, 50000)}
+            onChange={(e) => s.setLoad(Number(e.target.value))}
+            className="range"
+            aria-valuetext={lb(s.loadLb)}
+            style={{ "--fill": `${fill}%` } as React.CSSProperties}
+          />
+          <span className="rule" style={{ left: "60%" }} aria-hidden>
+            30k wind rule
           </span>
-          <span className="tick" style={{ left: "80%" }}>
+          <span className="rule" style={{ left: "80%" }} aria-hidden>
             40k
           </span>
         </div>
-        <div className="mt-1 flex flex-wrap gap-1.5">
+        <div className="presets">
           {LOAD_PRESETS.map((p) => (
-            <button
-              key={p.label}
-              type="button"
-              className={`chip ${s.loadLb === p.value ? "is-on" : ""}`}
-              onClick={() => s.setLoad(p.value)}
-            >
+            <button key={p.label} type="button" className="chip" aria-pressed={s.loadLb === p.value} onClick={() => s.setLoad(p.value)}>
               {p.label}
             </button>
           ))}
           <input
             type="number"
-            className="field !h-7 !w-24 !py-0 text-xs"
+            className="field field-sm num"
             aria-label="Load weight in pounds"
             min={0}
             max={200000}
@@ -144,42 +133,45 @@ export function TripForm() {
         </div>
       </div>
 
-      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-white/5 bg-white/[0.03] px-3 py-2">
-        <span className="text-sm">
-          <span className="font-medium text-slate-200">Hours-of-Service stops</span>
-          <span className="block text-xs text-slate-400">30-min break after 8 h, 10-h rest after 11 h driving — shifts every ETA</span>
+      <label className="hos">
+        <span>
+          <b>Hours-of-Service stops</b>
+          <small>30-min break after 8 h and a 10-h rest after 11 h of driving move every ETA.</small>
         </span>
         <input type="checkbox" className="toggle" checked={s.hos} onChange={(e) => s.setHos(e.target.checked)} />
       </label>
 
-      <div className="flex gap-2">
-        <button type="submit" className="btn-primary flex-1" disabled={!canPlan}>
+      <div className="go">
+        <button type="submit" className="btn-go" disabled={!canPlan}>
           {busy ? "Planning…" : "Find safest route"}
+          {!busy && (
+            <svg viewBox="0 0 24 24" aria-hidden>
+              <path d="M5 12h13m-5-5 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
         </button>
         {busy && (
-          <button type="button" className="btn-ghost" onClick={s.cancel}>
+          <button type="button" className="btn-quiet" onClick={s.cancel}>
             Cancel
           </button>
         )}
       </div>
 
       {!s.origin && !s.destination && (
-        <div className="text-xs text-slate-400">
-          Try:{" "}
-          {DEMO_TRIPS.map((t, i) => (
-            <span key={t.label}>
-              {i > 0 && " · "}
-              <button
-                type="button"
-                className="link"
-                onClick={() => {
-                  s.setOrigin(t.origin);
-                  s.setDestination(t.destination);
-                }}
-              >
-                {t.label}
-              </button>
-            </span>
+        <div className="demos">
+          <span>Try a trip</span>
+          {DEMO_TRIPS.map((t) => (
+            <button
+              key={t.label}
+              type="button"
+              className="demo"
+              onClick={() => {
+                s.setOrigin(t.origin);
+                s.setDestination(t.destination);
+              }}
+            >
+              {t.label}
+            </button>
           ))}
         </div>
       )}

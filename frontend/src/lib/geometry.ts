@@ -14,16 +14,33 @@ function bracket(xs: number[], x: number): number {
   return lo;
 }
 
+/** Compass bearing (degrees, 0 = north) from a to b, on a local flat projection. */
+function bearingDeg(a: [number, number], b: [number, number]): number {
+  const k = Math.cos(((a[1] + b[1]) / 2) * (Math.PI / 180));
+  return ((Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180) / Math.PI + 360) % 360;
+}
+
+/** Heading of the road around vertex i, looking a few vertices ahead so the
+ * truck icon doesn't jitter on tiny segments. */
+function headingAt(g: [number, number][], i: number): number {
+  const a = g[Math.max(0, Math.min(i, g.length - 2))];
+  const b = g[Math.min(g.length - 1, Math.max(i, 0) + 3)];
+  return bearingDeg(a, b);
+}
+
 /** Where the truck is ``seconds`` after departure (parked during HOS stops,
- * at the destination after arrival). */
-export function positionAt(route: RouteDTO, seconds: number): { lon: number; lat: number; mile: number; arrived: boolean } {
+ * at the destination after arrival), and which way it is facing. */
+export function positionAt(
+  route: RouteDTO,
+  seconds: number,
+): { lon: number; lat: number; mile: number; arrived: boolean; bearing: number } {
   const t = route.vertex_times;
   const g = route.geometry;
   if (seconds >= t[t.length - 1]) {
     const [lon, lat] = g[g.length - 1];
-    return { lon, lat, mile: route.distance_mi, arrived: true };
+    return { lon, lat, mile: route.distance_mi, arrived: true, bearing: headingAt(g, g.length - 4) };
   }
-  if (seconds <= 0) return { lon: g[0][0], lat: g[0][1], mile: 0, arrived: false };
+  if (seconds <= 0) return { lon: g[0][0], lat: g[0][1], mile: 0, arrived: false, bearing: headingAt(g, 0) };
   const i = bracket(t, seconds);
   const span = t[i + 1] - t[i];
   const f = span > 0 ? (seconds - t[i]) / span : 0;
@@ -32,6 +49,7 @@ export function positionAt(route: RouteDTO, seconds: number): { lon: number; lat
     lat: g[i][1] + f * (g[i + 1][1] - g[i][1]),
     mile: route.vertex_miles[i] + f * (route.vertex_miles[i + 1] - route.vertex_miles[i]),
     arrived: false,
+    bearing: headingAt(g, i),
   };
 }
 

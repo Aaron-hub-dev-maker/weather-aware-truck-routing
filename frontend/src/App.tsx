@@ -14,7 +14,7 @@ const MapView = lazy(() => import("./components/MapView").then((m) => ({ default
 const STAGES: { id: Stage; label: string }[] = [
   { id: "routing", label: "Truck routes" },
   { id: "weather", label: "Forecast at each ETA" },
-  { id: "analysis", label: "Risk & recommendation" },
+  { id: "analysis", label: "Risk and recommendation" },
   { id: "advisor", label: "Departure window" },
   { id: "heatmap", label: "Corridor heatmap" },
 ];
@@ -26,9 +26,12 @@ function Progress() {
   if (status !== "loading" && !timings) return null;
   if (status !== "loading" && timings)
     return (
-      <p className="text-[11px] text-slate-400" data-testid="timings">
-        Planned in {(timings.heatmap / 1000).toFixed(1)} s · routes {(timings.routing / 1000).toFixed(1)} s · forecasts {((timings.weather - timings.routing) / 1000).toFixed(1)} s
-      </p>
+      <div className="meta-row">
+        <p className="timings" data-testid="timings" title={`Routes ${(timings.routing / 1000).toFixed(1)} s · forecasts ${((timings.weather - timings.routing) / 1000).toFixed(1)} s`}>
+          Planned in {(timings.heatmap / 1000).toFixed(1)} s
+        </p>
+        <ShareButton />
+      </div>
     );
   const current = STAGES.find((s) => !done.includes(s.id))?.id;
   return (
@@ -42,12 +45,13 @@ function Progress() {
   );
 }
 
-function Warmup() {
-  const [state, setState] = useState<"ok" | "waking" | "down">("ok");
+/** Wakes a sleeping free-tier API as soon as the page opens, and says so. */
+function useServer() {
+  const [state, setState] = useState<"checking" | "ok" | "waking" | "down">("checking");
   const [provider, setProvider] = useState<string | null>(null);
   useEffect(() => {
     const ctrl = new AbortController();
-    const slow = setTimeout(() => setState("waking"), 2500);
+    const slow = setTimeout(() => setState((s) => (s === "checking" ? "waking" : s)), 2500);
     let tries = 0;
     const ping = async () => {
       try {
@@ -67,17 +71,7 @@ function Warmup() {
       clearTimeout(slow);
     };
   }, []);
-  useEffect(() => {
-    if (provider) document.documentElement.dataset.provider = provider;
-  }, [provider]);
-  if (state === "ok") return null;
-  return (
-    <div className={`banner ${state === "down" ? "banner-danger" : "banner-warn"}`} role="status">
-      {state === "waking"
-        ? "Waking the routing server (free hosting sleeps when idle — first request can take ~30 s)…"
-        : "The routing server isn't responding. Please try again shortly."}
-    </div>
-  );
+  return { state, provider };
 }
 
 function ShareButton() {
@@ -86,7 +80,7 @@ function ShareButton() {
   if (!ready) return null;
   return (
     <button
-      className="btn-ghost !h-7 shrink-0 whitespace-nowrap text-xs"
+      className="btn-quiet btn-sm"
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(window.location.href);
@@ -97,12 +91,12 @@ function ShareButton() {
         }
       }}
     >
-      {copied ? "Link copied ✓" : "Share link"}
+      {copied ? "Link copied" : "Share link"}
     </button>
   );
 }
 
-function RiskKey() {
+function MapKey() {
   return (
     <div className="map-key" aria-label="Risk levels">
       {LEVELS.map((l) => (
@@ -115,30 +109,50 @@ function RiskKey() {
   );
 }
 
-function EmptyHero() {
-  const steps = [
-    { k: "01", t: "Truck routes", d: "Three options from TomTom's truck profile, weighted by your load." },
-    { k: "02", t: "Forecast at your ETA", d: "Weather read for the hour you reach every checkpoint — HOS stops included." },
-    { k: "03", t: "Risk-ranked", d: "Fewest Severe → fewest High → lowest average risk → fastest." },
+/** Empty state: the grading rules themselves, set like a map legend. */
+function Legend() {
+  const rows: { name: string; unit: string; bands: string[] }[] = [
+    { name: "Wind", unit: "mph", bands: ["< 25", "25–34", "35–44", "45–54", "≥ 55"] },
+    { name: "Rain", unit: "in/hr", bands: ["< .10", ".10–.25", ".25–.50", ".50–1.0", "> 1.0"] },
+    { name: "Snow", unit: "in/hr", bands: ["< .5", ".5–1", "1–2", "2–3", "> 3"] },
   ];
   return (
-    <section className="empty-hero" aria-labelledby="hero-h">
-      <h2 id="hero-h">
-        Plan around the weather,
-        <br />
-        <span>not through it.</span>
-      </h2>
-      <ol>
-        {steps.map((s) => (
-          <li key={s.k}>
-            <b>{s.k}</b>
-            <div>
-              <strong>{s.t}</strong>
-              <p>{s.d}</p>
-            </div>
-          </li>
+    <section className="legend" aria-labelledby="legend-h">
+      <h2 id="legend-h">Plan around the weather, not through it.</h2>
+      <p>
+        Three truck routes, the forecast for the hour you reach every checkpoint, graded by the table below and ranked by fewest
+        Severe miles, then fewest High miles, then lowest average risk, then time.
+      </p>
+      <div className="grade" role="table" aria-label="Risk grading">
+        <div role="row" className="grade-head">
+          <span role="columnheader" />
+          {LEVELS.map((l) => (
+            <span role="columnheader" key={l} style={{ "--c": LEVEL_COLOR[l] } as React.CSSProperties}>
+              {LEVEL_LABEL[l]}
+            </span>
+          ))}
+        </div>
+        {rows.map((r) => (
+          <div role="row" key={r.name}>
+            <span role="rowheader">
+              {r.name} <small>{r.unit}</small>
+            </span>
+            {r.bands.map((b, i) => (
+              <span role="cell" className="num" key={i}>
+                {b}
+              </span>
+            ))}
+          </div>
         ))}
-      </ol>
+      </div>
+      <ul className="rules">
+        <li>
+          <b>Load rules.</b> 45–54 mph with more than 30,000 lb is No Travel; 35–44 mph with more than 40,000 lb is Severe.
+        </li>
+        <li>
+          <b>Timing.</b> ETAs include Hours-of-Service breaks and rests, so each checkpoint reads the right forecast hour.
+        </li>
+      </ul>
     </section>
   );
 }
@@ -150,6 +164,8 @@ export default function App() {
   const provider = useStore((s) => s.plan.provider);
   const fallback = useStore((s) => s.plan.fallbackReason);
   const loadLb = useStore((s) => s.plan.loadLb);
+  const interval = useStore((s) => s.interval);
+  const server = useServer();
 
   // Restore a shared trip from the URL and plan it straight away.
   useEffect(() => {
@@ -168,62 +184,68 @@ export default function App() {
   return (
     <div className="app">
       <aside className="panel" aria-label="Trip planner">
-        <header className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden>
-              <rect width="32" height="32" rx="8" fill="#0f3d4a" />
-              <path d="M6 21c4-9 9-9 12-4s6 4 8-3" stroke="#2dd4bf" strokeWidth="2.6" fill="none" strokeLinecap="round" />
-              <circle cx="6" cy="21" r="2.4" fill="#34d399" />
-              <circle cx="26" cy="14" r="2.4" fill="#ef4444" />
-            </svg>
-            <div>
-              <h1 className="text-[15px] font-semibold leading-tight text-slate-50">Weather-Aware Truck Routing</h1>
-              <p className="text-[11px] leading-tight text-slate-400">Safest route by forecast at every ETA</p>
-            </div>
+        <header className="mast">
+          <svg className="mark" viewBox="0 0 40 40" aria-hidden>
+            <path d="M4 5 Q20 1 36 5 V17 Q36 31 20 37 Q4 31 4 17 Z" fill="#13242e" />
+            <path d="M10 27 C15 15 20 26 24 18 S29 12 31 11" fill="none" stroke="#d6127e" strokeWidth="3.2" strokeLinecap="round" />
+            <circle cx="10" cy="27" r="2.6" fill="#fbfbf2" />
+            <circle cx="31" cy="11" r="2.6" fill="#fbfbf2" />
+          </svg>
+          <div className="mast-text">
+            <h1>Weather-Aware Truck Routing</h1>
+            <p className={`status status-${server.state}`}>
+              <i aria-hidden />
+              {server.state === "ok"
+                ? `Live · ${server.provider === "tomtom" ? "TomTom truck routing" : "OSRM routing"} · Open-Meteo forecasts`
+                : server.state === "waking"
+                  ? "Waking the routing server, about 30 s on free hosting…"
+                  : server.state === "down"
+                    ? "Routing server isn't responding; try again shortly"
+                    : "Connecting…"}
+            </p>
           </div>
-          <ShareButton />
         </header>
 
-        <Warmup />
         <TripForm />
         <Progress />
 
         {status === "error" && error && (
-          <div className="banner banner-danger" role="alert">
+          <div className="alert" role="alert">
             {error}
           </div>
         )}
 
         {routes.length > 0 && (
           <>
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <h2 className="section-title !mb-0">
+            <div className="results-head">
+              <h2>
                 {routes.length} route{routes.length > 1 ? "s" : ""}
-                <span className="ml-1 font-normal text-slate-400">
-                  · {provider === "tomtom" ? "TomTom truck routing" : "OSRM"} · {loadLb.toLocaleString()} lb
+                <span className="h-note">
+                  {provider === "tomtom" ? "TomTom truck routing" : "OSRM"} · {loadLb.toLocaleString()} lb
                 </span>
               </h2>
               <IntervalToggle />
             </div>
-            {fallback && <p className="text-[11px] text-amber-300/80">Primary router unavailable, using fallback ({fallback}).</p>}
-            <RecommendationBanner />
-            <RouteCards />
-            <DepartureAdvisor />
-            <CheckpointList />
+            {fallback && <p className="note-warn">Primary router unavailable, using the fallback ({fallback}).</p>}
+            {/* keyed by interval: switching re-plays the entrance so the change reads as a transition */}
+            <div className="results" key={interval}>
+              <RecommendationBanner />
+              <RouteCards />
+              <DepartureAdvisor />
+              <CheckpointList />
+            </div>
           </>
         )}
 
-        {routes.length === 0 && status !== "loading" && <EmptyHero />}
-        <footer className="mt-auto pt-2 text-[10px] text-slate-400">
-          Routing © TomTom / OSRM · Weather © Open-Meteo · Map © CARTO, OpenStreetMap
-        </footer>
+        {routes.length === 0 && status !== "loading" && <Legend />}
+        <footer className="credits">Routing © TomTom, OSRM · Weather © Open-Meteo · Map © CARTO, OpenStreetMap contributors</footer>
       </aside>
 
-      <main className="map-wrap">
-        <Suspense fallback={<div className="absolute inset-0 grid place-items-center text-sm text-slate-400">Loading map…</div>}>
+      <main className={`map-wrap ${routes.length ? "" : "is-empty"}`}>
+        <Suspense fallback={<div className="map-loading">Loading map…</div>}>
           <MapView />
         </Suspense>
-        <RiskKey />
+        <MapKey />
         {routes.length > 0 && <TimeScrubber />}
       </main>
     </div>
