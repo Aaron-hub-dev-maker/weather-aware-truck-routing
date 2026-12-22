@@ -23,6 +23,7 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
   const typed = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const pendingEnter = useRef(false); // Enter pressed before results arrived
+  const [focused, setFocused] = useState(false);
 
   // reflect external changes (swap, shared link, presets)
   useEffect(() => {
@@ -97,6 +98,8 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
   };
 
   const listId = `${id}-list`;
+  // text typed but no place chosen, and the user has moved on
+  const unresolved = !focused && !value && text.trim().length > 0 && !pendingEnter.current && !loading;
   return (
     <div className="relative">
       <label htmlFor={id} className="field-label">
@@ -122,14 +125,26 @@ export function PlaceInput({ label, value, onChange, placeholder, dot }: Props) 
           if (value) onChange(null);
         }}
         onKeyDown={onKey}
-        onFocus={() => results.length && typed.current && setOpen(true)}
+        onFocus={() => {
+          setFocused(true);
+          if (results.length && typed.current) setOpen(true);
+        }}
+        aria-invalid={unresolved || undefined}
+        aria-describedby={unresolved ? `${id}-hint` : undefined}
         onBlur={() => {
-          pendingEnter.current = false;
+          // keep a pending Enter: the user asked for the top result even if they
+          // tab away before it arrives
+          setFocused(false);
           setTimeout(() => setOpen(false), 120);
         }}
       />
       {loading && <span className="spinner absolute right-3 top-[34px]" aria-hidden />}
       {error && <p className="mt-1 text-xs text-red-300">{error}</p>}
+      {unresolved && !error && (
+        <p id={`${id}-hint`} className="mt-1 text-xs text-amber-300">
+          Choose a place from the suggestions.
+        </p>
+      )}
       {open && results.length > 0 && (
         <ul id={listId} role="listbox" className="suggestions">
           {results.map((r, i) => (

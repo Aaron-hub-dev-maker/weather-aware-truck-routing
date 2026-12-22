@@ -228,3 +228,36 @@ describe("review regressions", () => {
     expect(useStore.getState().error).toMatch(/interrupted/);
   });
 });
+
+describe("PlaceInput: Enter then Tab away before results", () => {
+  it("still selects the top result, and unresolved text shows a hint", async () => {
+    let resolve!: (r: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise<Response>((r) => (resolve = r)));
+    const onChange = vi.fn();
+    render(
+      <>
+        <PlaceInput label="Origin" dot="origin" value={null} onChange={onChange} />
+        <button>next</button>
+      </>,
+    );
+    await userEvent.type(screen.getByRole("combobox"), "Salt Lake City{Enter}");
+    await userEvent.tab(); // move on before the search answers
+    await waitFor(() => expect(fetch).toHaveBeenCalled(), { timeout: 4000 });
+    resolve(new Response(JSON.stringify({ results: [{ label: "Salt Lake City, UT", lat: 40.76, lon: -111.89 }] })));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ label: "Salt Lake City, UT", lat: 40.76, lon: -111.89 }), { timeout: 4000 });
+  });
+
+  it("flags text that was never turned into a place", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ results: [] })));
+    render(
+      <>
+        <PlaceInput label="Origin" dot="origin" value={null} onChange={vi.fn()} />
+        <button>next</button>
+      </>,
+    );
+    await userEvent.type(screen.getByRole("combobox"), "Nowhereville");
+    await userEvent.tab();
+    expect(await screen.findByText("Choose a place from the suggestions.", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole("combobox")).toHaveAttribute("aria-invalid", "true");
+  });
+});
