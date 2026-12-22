@@ -37,7 +37,7 @@ ADVISOR_INTERVAL_MI = 25
 ADVISOR_MIN_AVG_GAIN = 0.03  # mile-weighted level; ~1 Moderate mile in 33
 DISPLAY_TOLERANCE_DEG = 0.0004  # ~40 m
 CHECKPOINT_BUDGET = 320  # distinct forecast locations per plan (plus ≤220 heatmap nodes)
-SNAP_STEPS = (0.05, 0.1, 0.15, 0.2, 0.3)
+SNAP_STEPS = (0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6)  # coarse steps keep coast-to-coast trips in budget
 MIN_COVERAGE = 0.9  # fraction of checkpoints that must have a forecast
 
 
@@ -354,7 +354,7 @@ def serialize_risk(risk: RouteRisk, indices: list[int], p: RoutePlan) -> dict:
 def _dur(seconds: float) -> str:
     seconds = abs(seconds)
     h, m = divmod(round(seconds / 60), 60)
-    return f"{h} h {m:02d} min" if h else f"{m} min"
+    return f"{h}h {m:02d}m" if h else f"{m} min"  # the same format as the cards (format.ts)
 
 
 def serialize_recommendation(rec: Recommendation, cands: dict[str, Candidate]) -> dict:

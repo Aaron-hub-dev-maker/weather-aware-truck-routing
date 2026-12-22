@@ -44,10 +44,10 @@ def test_weather_batches_and_caches(mock_apis):
     pts = [(39.0 + i * 0.05, -105.0) for i in range(150)]
     start, hours = window_for(DEP, 24)
     out = client.fetch(pts, start, hours)
-    assert len(out) == 150 and route.call_count == 2  # 100 + 50
+    assert len(out) == 150 and route.call_count == 3  # 50 + 50 + 50
     assert out[pts[0]].wind[0] == 30
     client.fetch(pts, start, hours)
-    assert route.call_count == 2  # fully cached
+    assert route.call_count == 3  # fully cached
 
 
 def test_weather_sums_rain_and_showers(mock_apis):
@@ -280,3 +280,42 @@ def test_wind_direction_interpolates_as_a_vector():
     s = HourlySeries(DEP.replace(minute=0), (10, 10), (14, 14), (0, 0), (0, 0), (30, 30), (3, 3), wdir=(350.0, 10.0))
     c = s.at(DEP.replace(minute=30))
     assert c.wind_dir_deg == pytest.approx(0, abs=0.5) or c.wind_dir_deg == pytest.approx(360, abs=0.5)
+
+
+def test_minutely_limit_fails_over_at_once_and_last_source_retries(mock_apis, monkeypatch):
+    waits = []
+    monkeypatch.setattr("planner.providers.weather._backoff", lambda *a: waits.append(a))
+    limited = httpx.Response(
+        429, json={"error": True, "reason": "Minutely API request limit exceeded. Please try again in one minute."}
+    )
+    direct = mock_apis.get("https://api.open-meteo.com/v1/forecast").mock(return_value=limited)
+    relay = mock_apis.get("https://relay.example/api/forecast").mock(
+        side_effect=[
+            limited,
+            make_weather_handler(lambda la, lo: {"wind": 12}),
+            make_weather_handler(lambda la, lo: {"wind": 12}),
+        ]
+    )
+    client = OpenMeteoClient(httpx.Client(), ["https://api.open-meteo.com/v1/forecast", "https://relay.example/api/forecast"])
+    start, hours = window_for(DEP, 24)
+    out = client.fetch([(39.0, -105.0)], start, hours)
+    assert out[(39.0, -105.0)].wind[0] == 12
+    assert direct.call_count == 1  # no waiting on a throttled source while another has quota
+    assert relay.call_count == 2 and len(waits) == 1  # the last source left backs off and retries
+    client.fetch([(41.0, -105.0)], start, hours)
+    assert direct.call_count == 1  # skipped for the rest of the minute
+
+
+def test_relay_timeout_502_is_retried_not_fatal(mock_apis, monkeypatch):
+    monkeypatch.setattr("planner.providers.weather._backoff", lambda *a: None)
+    mock_apis.get("https://api.open-meteo.com/v1/forecast").mock(return_value=httpx.Response(502))
+    relay = mock_apis.get("https://relay.example/api/forecast").mock(
+        side_effect=[
+            httpx.Response(502, json={"error": True, "reason": "upstream unavailable: TimeoutError"}),
+            make_weather_handler(lambda la, lo: {"wind": 9}),
+        ]
+    )
+    client = OpenMeteoClient(httpx.Client(), ["https://api.open-meteo.com/v1/forecast", "https://relay.example/api/forecast"])
+    start, hours = window_for(DEP, 24)
+    assert client.fetch([(39.0, -105.0)], start, hours)[(39.0, -105.0)].wind[0] == 9
+    assert relay.call_count == 2

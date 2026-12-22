@@ -11,6 +11,10 @@
  */
 import { buildUpstreamUrl } from "./_forecast.js";
 
+// Long multi-day requests can take Open-Meteo 10-20 s when it is busy: give the
+// upstream 25 s (the API waits 30 s for this relay) and the function room for it.
+export const maxDuration = 30;
+
 export async function GET(request: Request): Promise<Response> {
   const built = buildUpstreamUrl(new URL(request.url).searchParams);
   if ("error" in built) {
@@ -21,7 +25,7 @@ export async function GET(request: Request): Promise<Response> {
   try {
     upstream = await fetch(built.url, {
       headers: { "User-Agent": "weather-aware-truck-routing/1.0" },
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(25_000),
     });
     body = await upstream.text();
   } catch (e) {

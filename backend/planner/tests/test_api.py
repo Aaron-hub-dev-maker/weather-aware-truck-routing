@@ -223,6 +223,10 @@ def test_long_trip_respects_forecast_location_budget():
     step = choose_snap(pts)
     assert len({snap(p, step) for p in pts}) <= CHECKPOINT_BUDGET
     assert choose_snap(pts[:50]) == 0.05
+    # coast to coast on three routes (~1,600 checkpoints over ~3,500 mi) still fits
+    far = [(47.6 - i * 0.0137 + r * 0.4, -122.3 + i * 0.0262 + r * 0.4) for r in range(3) for i in range(1600)]
+    far_step = choose_snap(far)
+    assert len({snap(p, far_step) for p in far}) <= CHECKPOINT_BUDGET
 
 
 def test_headline_explains_choice_against_fastest_route(upstream):

@@ -32,10 +32,10 @@ HOURLY_VARS = (
     "temperature_2m",
     "weather_code",
 )
-CHUNK = 100
+CHUNK = 50  # smaller requests answer faster, so a relay hop stays well inside its timeout
 ATTEMPTS = 3
 MAX_RETRY_AFTER_S = 5.0
-PARALLEL = 3
+PARALLEL = 4
 CACHE_TTL_S = 30 * 60
 SNAP_DEG = 0.05  # ~5 km; well inside the forecast models' native resolution
 WINDOW_BUCKET_DAYS = 3
@@ -159,9 +159,12 @@ def window_for(departure: datetime, hours_needed: float) -> tuple[datetime, int]
     return start, days * 24
 
 
-# Sources that hit their *daily* quota are skipped until this time (per process).
+# Sources that hit a quota are skipped until this time (per process): an hour
+# for the daily limit, less for the shorter windows.
 _cooldown_until: dict[str, float] = {}
 DAILY_COOLDOWN_S = 60 * 60
+QUOTA_COOLDOWN_S = {"daily": DAILY_COOLDOWN_S, "hourly": 15 * 60, "minutely": 60}
+REQUEST_TIMEOUT_S = 30
 
 
 class OpenMeteoClient:
@@ -170,8 +173,9 @@ class OpenMeteoClient:
     Free hosts share egress IPs and Open-Meteo's free quota is per IP, so the
     API may be exhausted by unrelated tenants. ``base_urls`` lists the direct
     endpoint first and, optionally, a relay with a different egress (see
-    ``frontend/api/forecast.ts``); a source that reports its daily limit is
-    skipped for an hour.
+    ``frontend/api/forecast.ts``). A source that reports a quota limit (daily,
+    hourly or per minute) fails over to the next one at once and is skipped
+    until that window has passed; the last source left retries with backoff.
     """
 
     def __init__(
@@ -253,14 +257,15 @@ class OpenMeteoClient:
             for attempt in range(ATTEMPTS):
                 retry_after: float | None = None
                 try:
-                    resp = self.http.get(base, params=params, timeout=20)
+                    resp = self.http.get(base, params=params, timeout=REQUEST_TIMEOUT_S)
                     if resp.status_code == 429:
                         reason = _reason(resp)
                         last = f"rate limited: {reason}"
-                        if "daily" in reason.lower():
-                            _cooldown_until[base] = time.monotonic() + DAILY_COOLDOWN_S
-                            log.warning("weather source %s hit its daily quota; failing over", base)
-                            break  # retrying today is pointless: next source
+                        window = next((w for w in QUOTA_COOLDOWN_S if w in reason.lower()), None)
+                        if window == "daily" or (window and base != sources[-1]):
+                            _cooldown_until[base] = time.monotonic() + QUOTA_COOLDOWN_S[window]
+                            log.warning("weather source %s hit its %s quota; failing over", base, window)
+                            break  # another source has its own quota: use it now
                         retry_after = _retry_after(resp)
                     elif resp.status_code >= 500:
                         last = f"HTTP {resp.status_code}"
