@@ -20,6 +20,7 @@ test("live screenshot", async ({ page }) => {
     return !!m && m.loaded() && !m.isMoving();
   });
   await page.getByRole("slider", { name: /forecast hour/i }).fill("5");
+  await page.getByRole("slider", { name: /forecast hour/i }).blur();
   await page.waitForTimeout(2500);
   await page.screenshot({ path: "../docs/screenshot.png" });
   console.log("console errors:", errors);

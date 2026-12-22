@@ -121,6 +121,21 @@ Live walkthrough (desktop and mobile) on production, zero console errors or warn
 
 The streamed plan arrives progressively: routes in ~5 s, analysis ~1.3 s later, heatmap ~1 s after that.
 
+## UI redesign check
+
+The UI was redesigned around the trucking subject itself, to replace a generic dark dashboard:
+- a paper road-atlas basemap and Overpass type, which comes from US highway lettering
+- a freeway-sign verdict with Interstate and US-route shields
+- a magenta highlighter drawn along the chosen route, and trucks that turn with the road
+- a forecast timeline with night shading
+- a motion system that is switched off under reduced motion
+
+The risk palette was re-validated for the light background with the data-viz palette checker
+(colour-blind ΔE ≥ 13, normal vision ≥ 16.8). Every suite was re-run: 35 unit tests and all desktop and
+mobile E2E scenarios pass. A live check found zero console errors. The redesign also fixed two things:
+- Overpass draws the middle-dot separator with zero width; a unicode-range fallback face fixes it.
+- The empty-state radar sweep widened the page on phones; it is now clipped to the map.
+
 ## Known limits
 
 - HOS model: the driver starts fresh; the 14-hour window and 60/70-hour cycle are not modelled.
