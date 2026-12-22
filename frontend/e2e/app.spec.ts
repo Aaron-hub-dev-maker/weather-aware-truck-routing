@@ -124,23 +124,47 @@ test("forecast scrubber: slider, play/pause, layers", async ({ page }) => {
     await expect(page.getByRole("button", { name: l, exact: true })).toHaveAttribute("aria-pressed", "true");
   }
 
-  // Play drives the selected (recommended) route's trip and stops by itself
-  // when that truck arrives: clock, slider and truck end together.
-  const rec = routesEv.routes.find((r: { id: string }) => r.id === recommended);
-  const arrivalH = rec.vertex_times[rec.vertex_times.length - 1] / 3600;
-  await slider.fill(String(Math.floor(arrivalH * 4) / 4 - 0.5));
+  // Play drives every truck and stops by itself when the last one arrives:
+  // clock, slider, playhead and trucks end together, none left halfway.
+  const lastH = Math.max(...routesEv.routes.map((r: { vertex_times: number[] }) => r.vertex_times[r.vertex_times.length - 1] / 3600));
+  await slider.fill(String(Math.floor(lastH * 4) / 4 - 0.5));
   await page.getByRole("button", { name: /play forecast/i }).click();
   await expect(page.getByRole("button", { name: /play forecast/i })).toBeVisible({ timeout: 10_000 });
-  expect(Math.abs(Number(await slider.inputValue()) - arrivalH)).toBeLessThanOrEqual(0.25);
+  expect(Math.abs(Number(await slider.inputValue()) - lastH)).toBeLessThanOrEqual(0.25);
+  await expect(page.locator(".truck-marker.is-arrived")).toHaveCount(routesEv.routes.length);
   await expect(page.locator(".truck-marker.is-selected .t-callout")).toContainText("Arrived");
+  const playhead = page.locator(".timeline.is-running .playhead");
+  await expect(playhead).toBeVisible();
 
-  // the trip is over, so Play drives it again from departure
+  // the trip is over, so Play drives it again from departure, and the
+  // playhead on the ruler moves with it
+  const headX = async () => (await playhead.boundingBox())!.x;
+  const endX = await headX();
   await page.getByRole("button", { name: /play forecast/i }).click();
-  await expect.poll(async () => Number(await slider.inputValue())).toBeLessThan(arrivalH / 2);
+  await expect.poll(async () => Number(await slider.inputValue())).toBeLessThan(lastH / 2);
+  const x1 = await headX();
+  await expect.poll(headX).toBeGreaterThan(x1);
   await page.getByRole("button", { name: /pause forecast/i }).click();
   const v = Number(await slider.inputValue());
   expect(v).toBeGreaterThan(0);
-  expect(v).toBeLessThan(arrivalH); // paused mid-trip
+  expect(v).toBeLessThan(lastH); // paused mid-trip
+  expect(await headX()).toBeLessThan(endX);
+});
+
+test("trucks at an HOS stop are marked parked, not stuck", async ({ page }) => {
+  await page.goto("/");
+  await planDemo(page);
+  type Stop = { start: string; end: string };
+  const r = routesEv.routes.find((x: { stops: Stop[] }) => x.stops.length);
+  test.skip(!r, "the recorded plan has no HOS stop");
+  const s: Stop = r.stops[0];
+  const dep = Date.parse(r.departure);
+  const h = Math.ceil(((Date.parse(s.start) - dep) / 3_600_000) * 4) / 4; // a slider step inside the stop
+  expect(h).toBeLessThan((Date.parse(s.end) - dep) / 3_600_000);
+  await page.getByRole("slider", { name: /forecast hour/i }).fill(String(h));
+  const truck = page.locator(".truck-marker").filter({ has: page.locator(`b:text-is("${r.id}")`) });
+  await expect(truck).toHaveClass(/is-parked/);
+  await expect(truck).not.toHaveClass(/is-arrived/);
 });
 
 test("shared link restores and auto-plans the trip", async ({ page }) => {

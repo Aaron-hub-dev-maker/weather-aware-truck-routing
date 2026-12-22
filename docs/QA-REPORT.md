@@ -10,8 +10,8 @@ found before moving on. Every bug listed below has a regression test.
 | Backend: domain logic (risk table, load rules, HOS, sampling, scoring, corridor) | pytest | ✅ |
 | Backend: providers (TomTom, OSRM, Open-Meteo, Photon/TomTom search) with mocked HTTP | pytest + respx | ✅ |
 | Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **120 tests** |
-| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **44 tests** |
-| End-to-end on the production build, desktop + mobile | Playwright | ✅ **19 scenarios** |
+| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **46 tests** |
+| End-to-end on the production build, desktop + mobile | Playwright | ✅ **21 scenarios** |
 | Live production (Vercel + Render, real APIs) | scripted + manual | ✅ |
 | Lint / types / build / dependency audit | ruff, tsc, vite, `npm audit` (0 vulnerabilities) | ✅ CI on every push |
 | Django production checks | `manage.py check --deploy` | ✅ clean |
@@ -207,6 +207,25 @@ issue: when Play stopped, the callout sometimes didn't say "Arrived". Play stops
 (arrival seconds ÷ 3600) hours, and turning that back into seconds can land a hair short of the arrival
 second; about 1 arrival time in 30 does. Arrival now allows half a second of slack, and a regression
 test uses such a value. Every suite was re-run and passed.
+
+### Follow-up: trucks left halfway, and a timeline that didn't move
+
+A second report said trucks were stuck partway along their routes, and that the bar under the day and
+hour ruler never moved. Both reproduced on the live site (Denver → Salt Lake City):
+- **Trucks left halfway.** Play stopped when the *selected* truck arrived (T+9.5 h), leaving Route B
+  frozen at mile 524 and Route C at mile 449. Play now runs until the *last* truck arrives, so every
+  truck finishes its trip. Trucks waiting at an HOS stop are tagged "Stop", and trucks that have arrived
+  are tagged "Arrived", so a parked truck no longer looks stuck.
+- **A timeline that didn't move.** The bar under the ruler is the selected route's risk laid out over
+  time. Nothing on it marked "now": only the slider's thumb moved, and a 9.5-hour trip fills just the
+  first fifth of the 48-hour bar. A playhead now runs across the ruler and the risk bar with the clock,
+  and the stretch still ahead of it is dimmed, so the bar shows how much of the trip has been driven.
+
+Tests added: playback runs until the slowest truck (HOS stops included) arrives, and all trucks are at
+their destinations then. Frame-by-frame stepping is covered: background-tab jumps are capped, playback
+never runs backwards, it lands exactly on the end, and a 60 fps run lasts about 12 s. The parked flag is
+checked before, during and after a break. In the E2E tests, all trucks are tagged "Arrived" at the end,
+the playhead moves while Play runs, and a truck at an HOS stop is tagged as parked.
 
 ## Known limits
 

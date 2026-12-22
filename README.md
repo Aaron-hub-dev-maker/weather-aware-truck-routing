@@ -11,7 +11,7 @@ weather heatmap along the corridor (0–48 h) shows *why*.
 | **Live app** | https://weather-aware-truck-routing-orpin.vercel.app |
 | **API** | https://weather-truck-routing-api-4z5a.onrender.com/api/health |
 | **Stack** | Django 5 + DRF · React 19 + TypeScript · MapLibre GL · TomTom Truck Routing · Open-Meteo |
-| **QA** | 120 backend + 44 frontend tests, 19 Playwright E2E scenarios, 3 test rounds, 2 audits — see [docs/QA-REPORT.md](docs/QA-REPORT.md) |
+| **QA** | 120 backend + 46 frontend tests, 21 Playwright E2E scenarios, 3 test rounds, 2 audits — see [docs/QA-REPORT.md](docs/QA-REPORT.md) |
 
 ![Seattle → Boise at T+5 h: three truck corridors coloured by forecast risk at each checkpoint's ETA, every truck's position at that hour, wind streaks drifting over shaded terrain, and the risk-over-time ribbon on the scrubber](docs/screenshot.png)
 
@@ -47,8 +47,9 @@ weather heatmap along the corridor (0–48 h) shows *why*.
 - **See the truck move through the forecast.** Scrubbing time moves a marker for every route to where
   that truck would be at that moment, on top of the forecast for that moment. Positions follow
   *driving* time, so a truck parks exactly where and for as long as its HOS stop lasts. **Play** drives
-  the selected route's trip from departure to arrival in about 12 s, with the clock, the slider and
-  the forecast in step, and stops when the truck arrives.
+  every truck from departure until the last one arrives, in about 12 s. The clock, the slider, a playhead
+  on the hour ruler and risk ribbon, and the forecast all move in step, and Play stops on its own. Trucks
+  at an HOS stop are tagged "Stop", and trucks that have arrived are tagged "Arrived".
 - **Wind you can see.** The API also returns wind *direction*, and the map animates streaks through the
   corridor's wind field at the scrubbed hour: they drift with the wind and darken (red at 45+ mph) as it
   strengthens. Particles live in lattice coordinates and one linear transform per frame maps them to

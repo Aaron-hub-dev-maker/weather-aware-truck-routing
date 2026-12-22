@@ -70,7 +70,7 @@ function drivingAt(tl: Timeline, w: number): number {
 export function positionAt(
   route: RouteDTO,
   seconds: number,
-): { lon: number; lat: number; mile: number; arrived: boolean; bearing: number } {
+): { lon: number; lat: number; mile: number; arrived: boolean; parked: boolean; bearing: number } {
   const t = route.vertex_times;
   const g = route.geometry;
   // Times are whole seconds; half a second of slack absorbs float round-trips
@@ -78,9 +78,9 @@ export function positionAt(
   // short of the arrival second.
   if (seconds >= t[t.length - 1] - 0.5) {
     const [lon, lat] = g[g.length - 1];
-    return { lon, lat, mile: route.distance_mi, arrived: true, bearing: headingAt(g, g.length - 4) };
+    return { lon, lat, mile: route.distance_mi, arrived: true, parked: false, bearing: headingAt(g, g.length - 4) };
   }
-  if (seconds <= 0) return { lon: g[0][0], lat: g[0][1], mile: 0, arrived: false, bearing: headingAt(g, 0) };
+  if (seconds <= 0) return { lon: g[0][0], lat: g[0][1], mile: 0, arrived: false, parked: false, bearing: headingAt(g, 0) };
   const tl = timelineOf(route);
   const d = drivingAt(tl, seconds);
   const i = bracket(tl.drive, d);
@@ -91,6 +91,7 @@ export function positionAt(
     lat: g[i][1] + f * (g[i + 1][1] - g[i][1]),
     mile: route.vertex_miles[i] + f * (route.vertex_miles[i + 1] - route.vertex_miles[i]),
     arrived: false,
+    parked: tl.stops.some((s) => seconds >= s.start && seconds < s.end),
     bearing: headingAt(g, i),
   };
 }

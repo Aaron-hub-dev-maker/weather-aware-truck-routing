@@ -192,7 +192,7 @@ describe("endpoint tag placement", async () => {
 });
 
 describe("truck clock", async () => {
-  const { playEnd, playSpeed } = await import("./playback");
+  const { playEnd, playSpeed, playStep, arrivalHour } = await import("./playback");
   const at = (s: number) => new Date(Date.parse(route("A").departure) + s * 1000).toISOString();
   // 100 mi at 60 mph (a vertex every 10 mi / 600 s) with a 30-min break at
   // mile 45: vertices after the break are reached 1,800 s later.
@@ -203,6 +203,8 @@ describe("truck clock", async () => {
 
   it("parks the truck for the whole stop instead of creeping along the road", () => {
     for (const s of [2700, 3000, 3600, 4200, 4500]) expect(positionAt(withBreak, s).mile).toBeCloseTo(45, 5);
+    for (const s of [2700, 3600, 4499]) expect(positionAt(withBreak, s).parked).toBe(true);
+    for (const s of [0, 1200, 2699, 4500, 6000, 9000]) expect(positionAt(withBreak, s).parked).toBe(false);
     expect(positionAt(withBreak, 1200).mile).toBeCloseTo(20, 5); // before: 60 mph
     expect(positionAt(withBreak, 4500 + 300).mile).toBeCloseTo(50, 5); // after: 60 mph again
     expect(positionAt(withBreak, 9000).arrived).toBe(true);
@@ -210,7 +212,7 @@ describe("truck clock", async () => {
 
   it("counts as arrived when Play stops at the arrival hour (float round-trip)", () => {
     const r = route("A", { vertex_times: route("A").vertex_times.map((t, i, a) => (i === a.length - 1 ? 32401 : t * 5)) });
-    const endH = playEnd(r, 48); // 32401 / 3600 h; × 3600 gives 32400.999999999996
+    const endH = playEnd([r], 48); // 32401 / 3600 h; × 3600 gives 32400.999999999996
     expect(endH * 3600).toBeLessThan(32401);
     expect(positionAt(r, endH * 3600).arrived).toBe(true);
   });
@@ -232,10 +234,37 @@ describe("truck clock", async () => {
     expect(checked).toBeGreaterThan(100);
   });
 
-  it("plays one trip: stops at the selected route's arrival, at a watchable pace", () => {
-    expect(playEnd(route("A"), 48)).toBeCloseTo(6000 / 3600); // arrival, in hours after departure
-    expect(playEnd(route("A", { vertex_times: [0, 60 * 3600] }), 48)).toBe(48); // capped to the forecast
-    expect(playEnd(undefined, 48)).toBe(48);
+  it("plays until the last truck arrives, so none is left halfway", () => {
+    const slow = route("B", { vertex_times: route("B").vertex_times.map((t) => t * 2) });
+    expect(arrivalHour(route("A"))).toBeCloseTo(6000 / 3600);
+    expect(playEnd([route("A")], 48)).toBeCloseTo(6000 / 3600); // arrival, in hours after departure
+    expect(playEnd([route("A"), slow, withBreak], 48)).toBeCloseTo(12000 / 3600); // the slowest truck
+    expect(playEnd([withBreak, route("A")], 48)).toBeCloseTo(7800 / 3600); // HOS stops count
+    expect(playEnd([route("A", { vertex_times: [0, 60 * 3600] })], 48)).toBe(48); // capped to the forecast
+    expect(playEnd([], 48)).toBe(48);
+    // at the end every truck is at its destination
+    const end = playEnd([route("A"), slow, withBreak], 48) * 3600;
+    for (const r of [route("A"), slow, withBreak]) expect(positionAt(r, end).arrived).toBe(true);
+  });
+
+  it("steps playback frame by frame and stops exactly at the end", () => {
+    const end = 9;
+    const speed = playSpeed(end); // 0.75 h a second
+    expect(playStep(0, 1 / 60, end)).toEqual({ hour: speed / 60, done: false });
+    expect(playStep(3, 5, end).hour).toBeCloseTo(3 + 0.1 * speed); // background tab: capped jump
+    expect(playStep(3, -1, end).hour).toBe(3); // clock skew never runs backwards
+    expect(playStep(8.99, 0.1, end)).toEqual({ hour: 9, done: true }); // lands on the end, not past it
+    expect(playStep(9, 0.016, end)).toEqual({ hour: 9, done: true });
+    expect(playStep(30, 0.016, end)).toEqual({ hour: 30, done: true }); // dragged past the end: no jump back
+    // a whole run at 60 fps takes about PLAY_SECONDS and reaches the end
+    let h = 0;
+    let frames = 0;
+    for (let done = false; !done; frames++) ({ hour: h, done } = playStep(h, 1 / 60, end));
+    expect(h).toBe(9);
+    expect(frames / 60).toBeCloseTo(12, 0);
+  });
+
+  it("plays at a watchable pace", () => {
     expect(playSpeed(9)).toBeCloseTo(0.75); // a 9-hour trip plays in 12 s
     expect(playSpeed(1)).toBe(0.5); // short trips: never slower than 30 min a second
     expect(playSpeed(100)).toBe(4);

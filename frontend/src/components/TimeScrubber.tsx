@@ -3,7 +3,7 @@ import { useStore } from "../store";
 import { RAMPS, rampCss } from "../lib/palette";
 import { clock } from "../lib/format";
 import { nightSpans } from "../lib/sun";
-import { playEnd, playSpeed } from "../lib/playback";
+import { playEnd, playStep } from "../lib/playback";
 import { RiskRibbon } from "./RiskRibbon";
 import type { HeatLayer } from "../lib/types";
 
@@ -43,11 +43,12 @@ const Ruler = memo(function Ruler({ start, maxHour, lat, lon }: { start: Date; m
   );
 });
 
-/** 0–48 h forecast timeline. Play drives the selected route's trip, from
- * departure to arrival in about 12 s: the truck, the clock and the forecast
- * share one clock (hours after departure). Playback runs on
- * requestAnimationFrame with fractional hours, so the heatmap blends smoothly
- * between forecast hours. Dragging the slider reaches the rest of the window. */
+/** 0–48 h forecast timeline. Play drives every truck from departure until the
+ * last one arrives, in about 12 s: the trucks, the clock, the playhead on the
+ * ruler and the forecast share one clock (hours after departure). Playback
+ * runs on requestAnimationFrame with fractional hours, so the heatmap blends
+ * smoothly between forecast hours. Dragging the slider reaches the rest of
+ * the window. */
 export function TimeScrubber() {
   const heatmap = useStore((s) => s.plan.heatmap);
   const heatmapNote = useStore((s) => s.plan.heatmapNote);
@@ -63,26 +64,17 @@ export function TimeScrubber() {
   const setShow = useStore((s) => s.setShowHeatmap);
   const raf = useRef<number | null>(null);
   const max = heatmap ? heatmap.hours - 1 : 48;
-  const trip = routes.find((r) => r.id === selectedId) ?? routes[0];
-  const end = playEnd(trip, max);
+  const end = playEnd(routes, max);
 
   useEffect(() => {
     if (!playing) return;
-    const speed = playSpeed(end);
     let last = performance.now();
     const tick = (now: number) => {
-      // a background tab pauses rAF: cap the step so coming back doesn't jump
-      const dt = Math.min(0.1, (now - last) / 1000);
+      const step = playStep(useStore.getState().hour, (now - last) / 1000, end);
       last = now;
-      const cur = useStore.getState().hour;
-      if (cur >= end) {
-        setPlaying(false); // e.g. a route that arrives earlier was selected
-        return;
-      }
-      const next = Math.min(end, cur + dt * speed);
-      setHour(next);
-      if (next >= end) {
-        setPlaying(false); // the truck has arrived
+      setHour(step.hour);
+      if (step.done) {
+        setPlaying(false); // the last truck has arrived
         return;
       }
       raf.current = requestAnimationFrame(tick);
@@ -113,7 +105,7 @@ export function TimeScrubber() {
             setPlaying(!playing);
           }}
           aria-label={playing ? "Pause forecast animation" : "Play forecast animation"}
-          title={trip ? `Play Route ${trip.id}'s trip, departure to arrival` : undefined}
+          title={routes.length ? "Play the trip, from departure until every truck arrives" : undefined}
         >
           <svg viewBox="0 0 24 24" aria-hidden>
             {playing ? <path d="M8 5v14M16 5v14" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /> : <path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor" />}
@@ -123,9 +115,13 @@ export function TimeScrubber() {
           <b className="num">T+{hour.toFixed(hour % 1 === 0 ? 0 : 1)} h</b>
           {at && <span>{clock(at)}</span>}
         </div>
-        <div className="timeline">
+        <div className={`timeline${hour > 0 ? " is-running" : ""}`} style={{ "--t": Math.min(1, hour / max) } as React.CSSProperties}>
           {start && <Ruler start={start} maxHour={max} lat={mid.lat} lon={mid.lon} />}
           <RiskRibbon maxHour={max} />
+          {/* "now" on the ruler and the risk ribbon, in step with the trucks */}
+          <span className="playhead-track" aria-hidden>
+            <span className="playhead" />
+          </span>
           <input
             type="range"
             className="range range-time"

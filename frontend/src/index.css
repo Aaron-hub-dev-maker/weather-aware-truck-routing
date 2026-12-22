@@ -1663,6 +1663,56 @@ button:disabled {
   display: block;
   margin-top: -1px;
 }
+/* "now" on the ruler and ribbon; left of it is the road already driven */
+.playhead-track {
+  position: absolute;
+  top: 0;
+  left: 9px;
+  right: 9px;
+  height: 31px;
+  pointer-events: none;
+}
+.playhead {
+  position: absolute;
+  top: -1px;
+  bottom: 0;
+  left: calc(var(--t, 0) * 100%);
+  width: 2px;
+  translate: -50% 0;
+  border-radius: 1px;
+  background: var(--route);
+  box-shadow: 0 0 0 1px var(--paper);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.playhead::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  translate: -50% 0;
+  border: 4px solid transparent;
+  border-top: 5px solid var(--route);
+  border-bottom: 0;
+}
+.timeline.is-running .playhead {
+  opacity: 1;
+}
+.ribbon::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  left: calc(var(--t, 0) * 100%);
+  background: rgba(251, 251, 242, 0.62);
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+.timeline.is-running .ribbon::after {
+  opacity: 1;
+}
 .ramp {
   flex: 1;
   min-width: 170px;
@@ -1790,6 +1840,30 @@ button:disabled {
 }
 .truck-marker.is-hidden {
   visibility: hidden;
+}
+/* the other trucks say when they are parked or have arrived (the selected
+   one has its callout) */
+.truck-marker::after {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 2px);
+  translate: -50% 0;
+  padding: 1px 4px 0;
+  border-radius: 4px;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  color: var(--ink);
+  font: 800 9px/1.25 "Sep", "Overpass Variable", sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.truck-marker.is-parked:not(.is-selected)::after {
+  content: "Stop";
+}
+.truck-marker.is-arrived:not(.is-selected)::after {
+  content: "Arrived";
+  background: var(--ink);
+  color: var(--paper);
 }
 .truck-marker .t-callout {
   display: none;

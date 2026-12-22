@@ -638,7 +638,9 @@ export function MapView() {
       const isSel = r.id === selectedId;
       el.classList.toggle("is-selected", isSel);
       el.classList.toggle("is-hidden", hour === 0);
-      el.title = `Route ${r.id} at T+${hour.toFixed(1)}h · mile ${Math.round(p.mile)}${p.arrived ? " (arrived)" : ""}`;
+      el.classList.toggle("is-parked", p.parked);
+      el.classList.toggle("is-arrived", p.arrived);
+      el.title = `Route ${r.id} at T+${hour.toFixed(1)}h · mile ${Math.round(p.mile)}${p.arrived ? " (arrived)" : p.parked ? " (HOS stop)" : ""}`;
       if (isSel) {
         // Weather the selected truck is driving through right now: the
         // checkpoint whose stretch of road contains its position.
@@ -650,8 +652,7 @@ export function MapView() {
             break;
           }
         }
-        const parked = !p.arrived && r.stops.some((s) => secs >= (Date.parse(s.start) - Date.parse(r.departure)) / 1000 && secs < (Date.parse(s.end) - Date.parse(r.departure)) / 1000);
-        const status = p.arrived ? "Arrived" : parked ? "HOS stop" : cp?.level ? LEVEL_LABEL[cp.level] : "En route";
+        const status = p.arrived ? "Arrived" : p.parked ? "HOS stop" : cp?.level ? LEVEL_LABEL[cp.level] : "En route";
         const wind = cp?.conditions && !p.arrived ? ` · ${cp.conditions.wind_mph.toFixed(0)} mph` : "";
         el.style.setProperty("--c", cp?.level && !p.arrived ? LEVEL_COLOR[cp.level] : "#2dd4bf");
         el.querySelector(".t-callout")!.textContent = `mi ${Math.round(p.mile)} · ${status}${wind}`;
