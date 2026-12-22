@@ -31,7 +31,9 @@ const hex = (h: string, a: number): RGBA => [parseInt(h.slice(1, 3), 16), parseI
 
 /** Heatmap ramps. Each layer's stops sit on the assessment's band edges, so a
  * colour on the map means the same thing as the matching checkpoint pill.
- * Alphas are tuned for a light paper map: low risk stays almost clear. */
+ * Alphas are tuned for a light paper map: low risk stays almost clear, but
+ * any measurable rain or snow shows as a clear blue or violet wash, because
+ * "is it raining there?" matters even below the Moderate band. */
 export const RAMPS: Record<HeatLayer, { stops: Stop[]; unit: string; ticks: { v: number; label: string }[] }> = {
   risk: {
     unit: "level",
@@ -73,9 +75,10 @@ export const RAMPS: Record<HeatLayer, { stops: Stop[]; unit: string; ticks: { v:
   rain: {
     unit: "in/hr",
     stops: [
-      [0, [37, 99, 235, 0]],
-      [0.02, [37, 99, 235, 55]],
-      [0.1, [29, 78, 216, 120]],
+      [0, [96, 165, 250, 0]],
+      [0.005, [96, 165, 250, 105]], // a trace: drizzle
+      [0.05, [59, 130, 246, 130]],
+      [0.1, [29, 78, 216, 150]], // Moderate band
       [0.25, hex(LEVEL_COLOR.high, 150)],
       [0.5, hex(LEVEL_COLOR.severe, 170)],
       [1.0, hex(LEVEL_COLOR.no_travel, 190)],
@@ -91,9 +94,10 @@ export const RAMPS: Record<HeatLayer, { stops: Stop[]; unit: string; ticks: { v:
   snow: {
     unit: "in/hr",
     stops: [
-      [0, [99, 102, 241, 0]],
-      [0.1, [99, 102, 241, 50]],
-      [0.5, [79, 70, 229, 120]],
+      [0, [165, 180, 252, 0]],
+      [0.02, [165, 180, 252, 115]], // flurries
+      [0.2, [129, 140, 248, 135]],
+      [0.5, [79, 70, 229, 150]], // Moderate band
       [1.0, hex(LEVEL_COLOR.high, 150)],
       [2.0, hex(LEVEL_COLOR.severe, 170)],
       [3.0, hex(LEVEL_COLOR.no_travel, 190)],

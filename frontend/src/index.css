@@ -2363,3 +2363,17 @@ button:disabled {
   border-color: var(--ink);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--route) 35%, transparent);
 }
+.layer-note {
+  animation: fade 0.25s var(--ease) both;
+}
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--route);
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}

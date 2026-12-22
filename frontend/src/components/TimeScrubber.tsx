@@ -5,6 +5,7 @@ import { clock } from "../lib/format";
 import { nightSpans } from "../lib/sun";
 import { arrivalHour, playEnd, playStep } from "../lib/playback";
 import { rulerTicks, viewSpan, type Zoom } from "../lib/timeline";
+import { layerPresence, maxByHour } from "../lib/heatmap";
 import { RiskRibbon } from "./RiskRibbon";
 import type { HeatLayer } from "../lib/types";
 
@@ -118,6 +119,11 @@ export function TimeScrubber() {
   const start = useMemo(() => (heatmap ? new Date(heatmap.start) : routes[0] ? new Date(routes[0].departure) : null), [heatmap, routes]);
   const at = start ? new Date(start.getTime() + hour * 3600_000) : null;
   const ramp = RAMPS[layer];
+  // Rain and snow can be absent at an hour, or for the whole window: say so,
+  // rather than leave a layer that seems to do nothing
+  const byHour = useMemo(() => (heatmap && (layer === "rain" || layer === "snow") ? maxByHour(heatmap, layer) : null), [heatmap, layer]);
+  const presence = byHour && show ? layerPresence(byHour, layer, hour) : null;
+  const layerName = layer === "rain" ? "rain" : "snow";
   // a trip longer than the forecast: say so, rather than stopping silently
   const sel = routes.find((r) => r.id === selectedId);
   const beyond = sel && arrivalHour(sel) > max ? sel : routes.find((r) => arrivalHour(r) > max);
@@ -234,6 +240,29 @@ export function TimeScrubber() {
         </div>
         <span className="ramp-unit">{ramp.unit}</span>
       </div>
+      {presence && !presence.now && (
+        <p className="dock-note layer-note" role="status">
+          {presence.peak && start ? (
+            <>
+              No {layerName} along the route at this hour. Heaviest: {presence.peak.value.toFixed(2)} in/hr, {clock(new Date(start.getTime() + presence.peak.hour * 3_600_000))} (T+
+              {presence.peak.hour} h).{" "}
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  setPlaying(false);
+                  if (presence.peak!.hour > span) setZoom("full");
+                  setHour(presence.peak!.hour);
+                }}
+              >
+                Show it
+              </button>
+            </>
+          ) : (
+            <>No {layerName} is forecast along the route in the next {max} hours.</>
+          )}
+        </p>
+      )}
       {!heatmap && <p className="dock-note">{heatmapNote ?? "Loading the 48-hour forecast field…"}</p>}
       {heatmap && beyond && start && (
         <p className="dock-note">

@@ -52,6 +52,43 @@ export function sampleNearest(h: Heatmap, layer: HeatLayer, hour: number, nodeIn
   return v < 0 ? null : v;
 }
 
+/** Smallest amount a layer counts as "there" (in/hr): drizzle, flurries. */
+export const TRACE: Partial<Record<HeatLayer, number>> = { rain: 0.005, snow: 0.02 };
+
+/** Highest value over the whole corridor at each forecast hour. */
+export function maxByHour(h: Heatmap, layer: HeatLayer): Float32Array {
+  const H = h.hours;
+  const out = new Float32Array(H);
+  const values = h[layer];
+  for (let n = 0; n < h.nodes.length; n++)
+    for (let t = 0; t < H; t++) {
+      const v = values[n * H + t];
+      if (v > out[t]) out[t] = v;
+    }
+  return out;
+}
+
+/**
+ * Whether a precipitation layer has anything to draw at ``hour`` and, if
+ * not, when it peaks. ``null`` for layers that always show something (risk,
+ * wind). ``peak`` is null when the whole window stays below a trace.
+ */
+export function layerPresence(
+  byHour: Float32Array,
+  layer: HeatLayer,
+  hour: number,
+): { now: boolean; peak: { hour: number; value: number } | null } | null {
+  const trace = TRACE[layer];
+  if (trace == null || !byHour.length) return null;
+  const a = byHour[Math.max(0, Math.min(byHour.length - 1, Math.floor(hour)))];
+  const b = byHour[Math.max(0, Math.min(byHour.length - 1, Math.ceil(hour)))];
+  let peak: { hour: number; value: number } | null = null;
+  byHour.forEach((v, t) => {
+    if (v >= trace && (!peak || v > peak.value)) peak = { hour: t, value: v };
+  });
+  return { now: Math.max(a, b) >= trace, peak };
+}
+
 /** Highest value anywhere in the corridor across all hours (legend hint). */
 export function layerMax(h: Heatmap, layer: HeatLayer): number {
   let m = 0;

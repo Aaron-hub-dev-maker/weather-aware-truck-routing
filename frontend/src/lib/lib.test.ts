@@ -352,3 +352,38 @@ describe("QA round", async () => {
     expect(clockSpan(a, new Date(2026, 11, 23, 0, 40))).toBe("Tue 11:30 PM–Wed 12:40 AM");
   });
 });
+
+describe("rain and snow layers", async () => {
+  const { RAMPS, rampColor } = await import("./palette");
+  const { TRACE, maxByHour, layerPresence } = await import("./heatmap");
+
+  it("draws any measurable rain or snow as a clearly visible wash", () => {
+    // drizzle and flurries: at least ~35% alpha before the map's 0.85 layer opacity
+    expect(rampColor(RAMPS.rain.stops, 0.005)[3]).toBeGreaterThanOrEqual(90);
+    expect(rampColor(RAMPS.snow.stops, 0.02)[3]).toBeGreaterThanOrEqual(90);
+    expect(rampColor(RAMPS.rain.stops, 0)[3]).toBe(0); // dry stays clear
+    expect(rampColor(RAMPS.snow.stops, 0)[3]).toBe(0);
+    // stronger never fades
+    for (const layer of ["rain", "snow"] as const) {
+      let prev = 0;
+      for (const v of [0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 3]) {
+        const a = rampColor(RAMPS[layer].stops, v)[3];
+        expect(a).toBeGreaterThanOrEqual(prev);
+        prev = a;
+      }
+    }
+  });
+
+  it("knows when a layer is empty, and when it peaks", () => {
+    // 2 nodes × 4 hours of snow: nothing at hour 1, heaviest at hour 3
+    const h = { hours: 4, nodes: [[0, 0], [0, 1]], snow: [0.1, 0, 0.3, 0.5, 0, 0, 0.2, 0.9], rain: [0, 0, 0, 0, 0.001, 0, 0, 0] } as never;
+    const snow = maxByHour(h, "snow");
+    expect(Array.from(snow).map((v) => +v.toFixed(2))).toEqual([0.1, 0, 0.3, 0.9]);
+    expect(layerPresence(snow, "snow", 0)).toEqual({ now: true, peak: { hour: 3, value: snow[3] } });
+    expect(layerPresence(snow, "snow", 1)?.now).toBe(false);
+    expect(layerPresence(snow, "snow", 1.5)?.now).toBe(true); // blending into hour 2's snow
+    expect(layerPresence(maxByHour(h, "rain"), "rain", 2)).toEqual({ now: false, peak: null }); // below a trace all window
+    expect(layerPresence(snow, "wind", 0)).toBeNull(); // wind and risk always draw
+    expect(TRACE.rain).toBeLessThan(0.1); // well under the Moderate band
+  });
+});

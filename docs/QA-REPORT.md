@@ -10,8 +10,8 @@ found before moving on. Every bug listed below has a regression test.
 | Backend: domain logic (risk table, load rules, HOS, sampling, scoring, corridor) | pytest | ✅ |
 | Backend: providers (TomTom, OSRM, Open-Meteo, Photon/TomTom search) with mocked HTTP | pytest + respx | ✅ |
 | Backend: API, streaming, validation, error mapping | pytest + Django test client | ✅ **120 tests** |
-| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **52 tests** |
-| End-to-end on the production build, desktop + mobile | Playwright | ✅ **29 scenarios** |
+| Frontend: libs, store, components, Vercel relay | Vitest + Testing Library | ✅ **54 tests** |
+| End-to-end on the production build, desktop + mobile | Playwright | ✅ **31 scenarios** |
 | Live production (Vercel + Render, real APIs) | scripted + manual | ✅ |
 | Lint / types / build / dependency audit | ruff, tsc, vite, `npm audit` (0 vulnerabilities) | ✅ CI on every push |
 | Django production checks | `manage.py check --deploy` | ✅ clean |
@@ -301,6 +301,20 @@ Tests added:
 - backend: quota failover, relay timeout retries, long-trip location budget, geocode no-match and error text;
 - unit: ruler labels never overlap at any width, error phrasing, day-aware time spans;
 - E2E: the slider takes clicks everywhere, and Back to results discards unplanned edits.
+
+## Rain and snow layers
+
+User report: clicking Rain or Snow seemed to do nothing. On the live Denver → Salt Lake City plan:
+- Rain peaked at 0.002 in/hr in 48 hours, so there really was nothing to draw.
+- Snow reached 0.88 in/hr on 69 of 174 corridor points, but light snow was drawn at about 15–20% opacity, and only at some hours.
+
+Fixed:
+- Any measurable rain (from 0.005 in/hr) or snow (from 0.02 in/hr) now draws as a clearly visible wash.
+- The colour ramps still step up at the risk bands, and never fade as amounts grow (unit-tested).
+- When a layer is empty at the scrubbed hour, the dock says so, names the heaviest hour, and a "Show it" button jumps there.
+- When a layer is empty for the whole window, the dock says none is forecast.
+
+An E2E test on the recorded plan covers both notes and the jump. The recording has no rain, and snow at every hour except T+2.
 
 ## Known limits
 
